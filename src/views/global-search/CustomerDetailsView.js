@@ -48,6 +48,7 @@ import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
 import PeopleAltIcon from '@mui/icons-material/PeopleAlt';
 import MonetizationOnIcon from '@mui/icons-material/MonetizationOn';
+import DevicesIcon from '@mui/icons-material/Devices';
 import { getTrips } from 'src/apis/tripApis';
 import { formatDate } from 'src/utils/utils';
 import ToastMessage from 'src/components/ToastMessage';
@@ -790,6 +791,76 @@ const CustomerDetailsView = ({ data = {}, onCustomerUpdate }) => {
                     label="FCM Push Token"
                     value={customerData.fcm_token ? 'Available' : '—'}
                   />
+                </CardContent>
+              </Card>
+            </Grid>
+
+            {/* 3. Device, App & Location Details Card */}
+            <Grid item xs={12}>
+              <Card
+                variant="outlined"
+                sx={{
+                  borderRadius: 2,
+                  borderColor: BRAND_COLORS.border,
+                  boxShadow: 'none'
+                }}
+              >
+                <CardContent sx={{ p: 2.5 }}>
+                  <Box display="flex" alignItems="center" gap={1.5} mb={2}>
+                    <Avatar
+                      sx={{
+                        width: 32,
+                        height: 32,
+                        bgcolor: '#e0f2fe',
+                        color: BRAND_COLORS.info
+                      }}
+                    >
+                      <DevicesIcon sx={{ fontSize: 18 }} />
+                    </Avatar>
+                    <Typography variant="subtitle1" fontWeight={700} color={BRAND_COLORS.textPrimary}>
+                      Device, App & Location Details
+                    </Typography>
+                  </Box>
+                  <Divider sx={{ mb: 2 }} />
+
+                  <Grid container spacing={2}>
+                    <Grid item xs={12} md={6}>
+                      <InfoRow
+                        label="Device ID"
+                        value={customerData?.devicedetail?.device_id || '—'}
+                        isCopyable={Boolean(customerData?.devicedetail?.device_id)}
+                        onCopy={handleCopy}
+                      />
+                      <InfoRow label="Device Brand" value={customerData?.devicedetail?.device_brand || '—'} />
+                      <InfoRow label="Device Model" value={customerData?.devicedetail?.device_model || '—'} />
+                      <InfoRow label="Device OS" value={customerData?.devicedetail?.device_os || '—'} />
+                      <InfoRow label="OS Version" value={customerData?.devicedetail?.os_version || '—'} />
+                    </Grid>
+                    <Grid item xs={12} md={6}>
+                      <InfoRow label="App Version" value={customerData?.devicedetail?.app_version || '—'} />
+                      <InfoRow
+                        label="Device IP"
+                        value={customerData?.devicedetail?.ip_address || '—'}
+                        isCopyable={Boolean(customerData?.devicedetail?.ip_address)}
+                        onCopy={handleCopy}
+                      />
+                      <InfoRow
+                        label="Last App Open"
+                        value={
+                          customerData?.devicedetail?.created_at
+                            ? new Date(customerData.devicedetail.created_at).toLocaleString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                hour12: true
+                              })
+                            : 'N/A'
+                        }
+                      />
+                    </Grid>
+                  </Grid>
                 </CardContent>
               </Card>
             </Grid>

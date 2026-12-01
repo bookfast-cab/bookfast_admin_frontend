@@ -70,7 +70,7 @@ const StatisticsCardSide = ({data}) => {
     },
     {
       stats: statistics.missedTripCount,
-      title: 'Total Missed Trip',
+      title: 'Today Missed Trip',
       color: theme.palette.error.main, // red for alert
       bgColor: '#FFEBEE', // light red/pink background
       icon: <ReportProblemRounded sx={{ fontSize: 28 }} />, // warning/alert icon
