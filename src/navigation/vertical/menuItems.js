@@ -33,6 +33,7 @@ export const getAllMenuItems = (notificationCount = 0) => [
   { privilege: ['dispatch'], title: 'Dispatch', icon: MapSearch, path: '/dispatchPanel', roles: ['admin', 'staff'] },
   { privilege: ['sos', 'dashboard'], title: 'SOS Alerts', icon: AlertOctagon, path: '/sos', roles: ['admin', 'staff'] },
   { privilege: ['global-search'], title: 'Global Search', icon: MapSearch, path: '/global-search', roles: ['admin', 'staff'] },
+  { privilege: ['call-tracking'], title: 'Call Tracking', icon: PhoneAndroid, path: '/call-tracking', roles: ['admin', 'staff'] },
 
   { privilege: ['customers', 'promo-coupon', 'customer-referrals'], sectionTitle: 'Customers Management', icon: AccountGroup, roles: ['admin', 'staff'] },
   { privilege: ['customers'], title: 'Customers', icon: AccountGroup, path: '/customers', roles: ['admin', 'staff'] },

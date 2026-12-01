@@ -1,5 +1,5 @@
 // components/CustomerDrawer.js
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Drawer,
   Box,
@@ -18,9 +18,13 @@ import {
   Tabs,
   Tab,
   Card,
-  CardContent
+  CardContent,
+  Chip,
+  CircularProgress
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
 import { getTrips } from 'src/apis/tripApis';
 import { formatDate } from 'src/utils/utils';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
@@ -48,28 +52,100 @@ const CustomerDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
   const [reason, setReason] = useState('');
   const [tripData, setTripData] = useState([]);
   const [tripPage, setTripPage] = useState(0);
-  useEffect(() => {
-    if (open) {
-      fetchTrips()
-    }
-  }, [open]);
+  const [referralData, setReferralData] = useState([]);
+  const [loadingReferrals, setLoadingReferrals] = useState(false);
+  const [referralError, setReferralError] = useState('');
 
-  const fetchTrips = async () => {
-   
-    const result = await getTrips({ page: tripPage, perPage: 20, type: '', token ,customer_id:customer.id });
-  
+  const fetchCustomerReferrals = useCallback(async () => {
+    if (!customer.id) {
+      setReferralData([]);
+
+      return;
+    }
+
+    setLoadingReferrals(true);
+    setReferralError('');
+
+    try {
+      const res = await fetch(
+        `${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/customer-referrals?customerId=${customer.id}&perPage=100`,
+        {
+          headers: {
+            Authorization: `${token}`,
+            'Content-Type': 'application/json'
+          }
+        }
+      );
+
+      const result = await res.json();
+
+      if (result.success && Array.isArray(result.data)) {
+        setReferralData(result.data);
+      } else {
+        setReferralData([]);
+        if (!result.success) {
+          setReferralError(result.message || 'Failed to fetch referral history');
+        }
+      }
+    } catch (err) {
+      console.error('Error fetching customer referrals:', err);
+      setReferralData([]);
+      setReferralError('Failed to fetch referral history');
+    } finally {
+      setLoadingReferrals(false);
+    }
+  }, [customer.id, token]);
+
+  const fetchTrips = useCallback(async () => {
+    if (!customer.id) return;
+
+    const result = await getTrips({ page: tripPage, perPage: 20, type: '', token, customer_id: customer.id });
+
     if (result.success) {
       setTripData(result.data);
-      
+
       // setTotalRecords(result.totalItems);
       // setTotalPages(result.totalPages);
       // setCurrentPage(result.currentPage);
       // setPerPage(result.perPage);
-
     } else {
       console.error(result.error);
     }
-  };
+  }, [tripPage, token, customer.id]);
+
+  useEffect(() => {
+    if (open && customer.id) {
+      fetchTrips();
+      fetchCustomerReferrals();
+    } else if (!open) {
+      setReferralData([]);
+      setReferralError('');
+    }
+  }, [open, customer.id, fetchTrips, fetchCustomerReferrals]);
+
+  const referralStats = useMemo(() => {
+    let totalEarned = 0;
+    let completedCount = 0;
+    let pendingCount = 0;
+
+    referralData.forEach((item) => {
+      const status = (item.status || '').toLowerCase();
+
+      if (status === 'completed' || status === 'credited') {
+        totalEarned += Number(item.amount) || 0;
+        completedCount += 1;
+      } else {
+        pendingCount += 1;
+      }
+    });
+
+    return {
+      total: referralData.length,
+      totalEarned,
+      completedCount,
+      pendingCount
+    };
+  }, [referralData]);
   
 
 
@@ -192,6 +268,82 @@ const CustomerDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
     );
   };
 
+  const ReferralCard = ({ item }) => {
+    const status = (item.status || 'completed').toLowerCase();
+    const isCompleted = status === 'completed' || status === 'credited';
+    const statusLabel = status === 'pending' ? 'Pending Ride' : status === 'credited' ? 'Credited' : 'Completed';
+    const isReferrer = item.referrer?.id === customer.id;
+
+    return (
+      <Card variant="outlined" sx={{ mb: 2, borderRadius: 2 }}>
+        <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+          <Box display="flex" justifyContent="space-between" alignItems="center" mb={1.5} gap={1} flexWrap="wrap">
+            <Box display="flex" alignItems="center" gap={1}>
+              <Typography variant="subtitle2" fontWeight={700}>
+                #{item.id}
+              </Typography>
+              <Chip
+                label={item.referralCode || '—'}
+                size="small"
+                sx={{
+                  fontWeight: 700,
+                  bgcolor: '#fff3e0',
+                  color: '#e65100',
+                  border: '1px solid #ffe0b2'
+                }}
+              />
+              <Chip
+                label={isReferrer ? 'Referred User' : 'Joined via Referral'}
+                size="small"
+                variant="outlined"
+                color={isReferrer ? 'primary' : 'default'}
+              />
+            </Box>
+            <Box display="flex" alignItems="center" gap={1}>
+              <Typography variant="body2" fontWeight={700} color="#2e7d32">
+                ₹{item.amount ?? 0}
+              </Typography>
+              <Chip
+                label={statusLabel}
+                color={isCompleted ? 'success' : 'warning'}
+                size="small"
+              />
+            </Box>
+          </Box>
+
+          <Grid container spacing={1.5}>
+            <Grid item xs={12} sm={6}>
+              <Typography variant="caption" color="text.secondary" display="block">
+                Shared By (Referrer)
+              </Typography>
+              <Typography variant="body2" fontWeight={600}>
+                {item.referrer?.name || `Customer #${item.referrer?.id ?? '—'}`}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {item.referrer?.phoneNumber || 'No phone'}
+              </Typography>
+            </Grid>
+            <Grid item xs={12} sm={6}>
+              <Typography variant="caption" color="text.secondary" display="block">
+                Referred Customer (New User)
+              </Typography>
+              <Typography variant="body2" fontWeight={600}>
+                {item.referred?.name || `Customer #${item.referred?.id ?? '—'}`}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {item.referred?.phoneNumber || 'No phone'}
+              </Typography>
+            </Grid>
+          </Grid>
+
+          <Typography variant="caption" color="text.secondary" display="block" mt={1.5}>
+            Date: {item.created_at ? new Date(item.created_at).toLocaleString('en-GB') : '—'}
+          </Typography>
+        </CardContent>
+      </Card>
+    );
+  };
+
   const renderTabContent = () => {
     switch (tabIndex) {
       case 0:
@@ -204,8 +356,36 @@ const CustomerDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
               <InfoRow label="Gender" value={data.gender || 'N/A'} />
               <InfoRow label="City" value={data.city || 'N/A'} />
               <InfoRow label="Referral Code" value={data.referral_code} />
+              <InfoRow label="Referred By" value={data.refered_by || '—'} />
               <InfoRow label="Status" value={data.status === 1 ? 'Active' : 'Inactive'} />
-              <InfoRow label="Created At" value={new Date(data.created_at).toLocaleString()} />
+              <InfoRow label="Created At" value={data.created_at ? new Date(data.created_at).toLocaleString() : '—'} />
+            </Box>
+
+            <Divider sx={{ my: 2 }} />
+            <Typography variant="subtitle1" gutterBottom>Device Details</Typography>
+            <Box>
+              <InfoRow label="Device ID" value={data?.devicedetail?.device_id || '—'} />
+              <InfoRow label="Device Brand" value={data?.devicedetail?.device_brand || '—'} />
+              <InfoRow label="Device Model" value={data?.devicedetail?.device_model || '—'} />
+              <InfoRow label="Device OS" value={data?.devicedetail?.device_os || '—'} />
+              <InfoRow label="OS Version" value={data?.devicedetail?.os_version || '—'} />
+              <InfoRow label="App Version" value={data?.devicedetail?.app_version || '—'} />
+              <InfoRow label="Device IP" value={data?.devicedetail?.ip_address || '—'} />
+              <InfoRow
+                label="Last App Open"
+                value={
+                  data?.devicedetail?.created_at
+                    ? new Date(data.devicedetail.created_at).toLocaleString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: true
+                      })
+                    : 'N/A'
+                }
+              />
             </Box>
           </Box>
 
@@ -249,6 +429,108 @@ const CustomerDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
             <Typography>Subscription history goes here...</Typography>
           </Box>
         );
+      case 4:
+        return (
+          <Box mt={2}>
+            <Grid container spacing={1.5} mb={2}>
+              <Grid item xs={6}>
+                <Card variant="outlined" sx={{ borderRadius: 2 }}>
+                  <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                    <Typography variant="caption" color="text.secondary">
+                      Total Referrals
+                    </Typography>
+                    <Typography variant="h6" fontWeight={700}>
+                      {referralStats.total}
+                    </Typography>
+                  </CardContent>
+                </Card>
+              </Grid>
+              <Grid item xs={6}>
+                <Card variant="outlined" sx={{ borderRadius: 2 }}>
+                  <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                    <Typography variant="caption" color="text.secondary">
+                      Reward Earned
+                    </Typography>
+                    <Typography variant="h6" fontWeight={700} color="#2e7d32">
+                      ₹{referralStats.totalEarned}
+                    </Typography>
+                  </CardContent>
+                </Card>
+              </Grid>
+              <Grid item xs={6}>
+                <Card variant="outlined" sx={{ borderRadius: 2 }}>
+                  <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                    <Typography variant="caption" color="text.secondary">
+                      Completed
+                    </Typography>
+                    <Typography variant="h6" fontWeight={700}>
+                      {referralStats.completedCount}
+                    </Typography>
+                  </CardContent>
+                </Card>
+              </Grid>
+              <Grid item xs={6}>
+                <Card variant="outlined" sx={{ borderRadius: 2 }}>
+                  <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                    <Typography variant="caption" color="text.secondary">
+                      Referral Code
+                    </Typography>
+                    <Typography variant="h6" fontWeight={700} color="#e65100">
+                      {customer.referral_code || '—'}
+                    </Typography>
+                  </CardContent>
+                </Card>
+              </Grid>
+            </Grid>
+
+            <Box display="flex" justifyContent="space-between" alignItems="center" mb={1.5}>
+              <Typography variant="subtitle1" fontWeight={600}>
+                Referral History ({referralData.length})
+              </Typography>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<RefreshIcon fontSize="small" />}
+                onClick={fetchCustomerReferrals}
+                disabled={loadingReferrals}
+              >
+                Refresh
+              </Button>
+            </Box>
+
+            {loadingReferrals ? (
+              <Box display="flex" justifyContent="center" alignItems="center" py={5}>
+                <CircularProgress size={32} />
+              </Box>
+            ) : referralError ? (
+              <Box textAlign="center" py={4}>
+                <Typography color="error" variant="body2" mb={1.5}>
+                  {referralError}
+                </Typography>
+                <Button size="small" variant="outlined" onClick={fetchCustomerReferrals}>
+                  Retry
+                </Button>
+              </Box>
+            ) : referralData.length > 0 ? (
+              referralData.map((item) => (
+                <ReferralCard key={item.id} item={item} />
+              ))
+            ) : (
+              <Box
+                display="flex"
+                flexDirection="column"
+                alignItems="center"
+                justifyContent="center"
+                height="200px"
+                textAlign="center"
+                color="text.secondary"
+              >
+                <CardGiftcardIcon sx={{ fontSize: 48, mb: 1, opacity: 0.6 }} />
+                <Typography>No referral history found for this customer.</Typography>
+              </Box>
+            )}
+          </Box>
+        );
       default:
         return null;
     }
@@ -285,6 +567,7 @@ const CustomerDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
               <Tab label="Wallet History" />
               <Tab label="Trips" />
               <Tab label="Subscription History" />
+              <Tab label={`Referral History (${referralData.length})`} />
             </Tabs>
 
             {/* Tab Content */}
