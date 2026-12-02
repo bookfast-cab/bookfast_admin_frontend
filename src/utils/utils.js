@@ -29,6 +29,20 @@ export const formatOnlyDate = (dateString) => {
   return format(new Date(dateString), 'dd-MM-yyyy');
 };
 
+export const toLocalDateString = (dateInput) => {
+  if (!dateInput) return '';
+
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+
+  if (Number.isNaN(d.getTime())) return '';
+
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+
+  return `${year}-${month}-${day}`;
+};
+
 
 // Function to decode buffer data and convert to coordinates
 export const decodePolygonBuffer = (bufferData) => {

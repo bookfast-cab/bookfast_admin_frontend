@@ -7,6 +7,7 @@ const CustomerRegistrations = () => (
     dataKey="customerRegistrations"
     seriesKey="users"
     seriesLabel="Customers Registered"
+    accentColor="#6366F1"
   />
 );
 
