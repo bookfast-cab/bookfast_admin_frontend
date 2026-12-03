@@ -9,14 +9,17 @@ import {
   Avatar,
   Tooltip,
   Chip,
-  Link
+  Link,
+  TextField
 } from '@mui/material';
 import MuiAlert from '@mui/material/Alert';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import PhoneInTalkIcon from '@mui/icons-material/PhoneInTalk';
 import TodayIcon from '@mui/icons-material/Today';
 import HistoryIcon from '@mui/icons-material/History';
+import ClearIcon from '@mui/icons-material/Clear';
 import CommonDataTable from 'src/components/CommonDataTable';
+import { toLocalDateString } from 'src/utils/utils';
 
 const countTodayAndYesterday = (rows = []) => {
   const now = new Date();
@@ -81,6 +84,25 @@ const renderUrlCell = (value) => {
   );
 };
 
+const isWithinDateRange = (createdAt, startDate, endDate) => {
+  if (!startDate && !endDate) return true;
+
+  const itemDate = toLocalDateString(createdAt);
+
+  if (!itemDate) return false;
+  if (startDate && itemDate < startDate) return false;
+  if (endDate && itemDate > endDate) return false;
+
+  return true;
+};
+
+const getOffsetDateString = (daysOffset = 0) => {
+  const now = new Date();
+  const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysOffset);
+
+  return toLocalDateString(target);
+};
+
 const CallTrackingPage = () => {
   const [data, setData] = useState([]);
   const [totalRecords, setTotalRecords] = useState(0);
@@ -89,6 +111,8 @@ const CallTrackingPage = () => {
   const [totalPages, setTotalPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [token, setToken] = useState(null);
@@ -101,7 +125,7 @@ const CallTrackingPage = () => {
   }, []);
 
   const fetchCallTracking = useCallback(
-    async (page = 1, limit = 10) => {
+    async (page = 1, limit = 10, startDate = '', endDate = '') => {
       const activeToken =
         token || (typeof window !== 'undefined' ? localStorage.getItem('access_token') : null);
 
@@ -110,10 +134,15 @@ const CallTrackingPage = () => {
       setLoading(true);
 
       try {
-        const queryParams = new URLSearchParams({
+        const params = {
           page: String(page),
           perPage: String(limit)
-        }).toString();
+        };
+
+        if (startDate) params.startDate = startDate;
+        if (endDate) params.endDate = endDate;
+
+        const queryParams = new URLSearchParams(params).toString();
 
         const res = await fetch(
           `${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/call-tracking?${queryParams}`,
@@ -131,6 +160,7 @@ const CallTrackingPage = () => {
         if (res.ok && (result.success || Array.isArray(result.data))) {
           const rows = Array.isArray(result.data) ? result.data : [];
           const total = result.totalRecords ?? result.total ?? rows.length;
+          const hasDateFilter = Boolean(startDate || endDate);
 
           const apiToday =
             result.todayCount ?? result.today_count ?? result.stats?.todayCount ?? result.stats?.today_count;
@@ -141,24 +171,31 @@ const CallTrackingPage = () => {
             result.stats?.yesterdayCount ??
             result.stats?.yesterday_count;
 
-          setData(rows);
-          setTotalRecords(total);
-          setTotalPages(result.totalPages || Math.ceil(total / limit) || 1);
-          setCurrentPage(result.currentPage || page);
-          setPerPage(result.perPage || limit);
+          const hasApiStats =
+            apiToday !== undefined && apiToday !== null && apiYesterday !== undefined && apiYesterday !== null;
 
-          if (apiToday !== undefined && apiToday !== null && apiYesterday !== undefined && apiYesterday !== null) {
+          if (hasApiStats) {
             setTodayCount(Number(apiToday) || 0);
             setYesterdayCount(Number(apiYesterday) || 0);
-          } else if (total <= rows.length) {
-            const counts = countTodayAndYesterday(rows);
+          }
 
-            setTodayCount(counts.todayTotal);
-            setYesterdayCount(counts.yesterdayTotal);
-          } else {
-            // Fallback when backend doesn't return today/yesterday counts on paginated responses
-            fetch(
-              `${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/call-tracking?page=1&perPage=${Math.min(total, 5000)}`,
+          const hasOutOfRangeRow =
+            hasDateFilter && rows.some((item) => !isWithinDateRange(item?.created_at, startDate, endDate));
+
+          if (hasDateFilter && (hasOutOfRangeRow || total > rows.length)) {
+            // Ensure date-wise filtering works even when backend ignores startDate/endDate or paginates unfiltered rows
+            const allParams = {
+              page: '1',
+              perPage: String(Math.min(Math.max(total, rows.length), 5000))
+            };
+
+            if (startDate) allParams.startDate = startDate;
+            if (endDate) allParams.endDate = endDate;
+
+            const allQuery = new URLSearchParams(allParams).toString();
+
+            const allRes = await fetch(
+              `${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/call-tracking?${allQuery}`,
               {
                 method: 'GET',
                 headers: {
@@ -166,21 +203,74 @@ const CallTrackingPage = () => {
                   Authorization: `${activeToken}`
                 }
               }
-            )
-              .then((countRes) => countRes.json())
-              .then((countResult) => {
-                const allRows = Array.isArray(countResult?.data) ? countResult.data : rows;
-                const counts = countTodayAndYesterday(allRows);
+            );
 
-                setTodayCount(counts.todayTotal);
-                setYesterdayCount(counts.yesterdayTotal);
-              })
-              .catch(() => {
-                const counts = countTodayAndYesterday(rows);
+            const allResult = await allRes.json();
+            const allRows = Array.isArray(allResult?.data) ? allResult.data : rows;
+            const filteredRows = allRows.filter((item) => isWithinDateRange(item?.created_at, startDate, endDate));
+            const startIndex = (page - 1) * limit;
 
-                setTodayCount(counts.todayTotal);
-                setYesterdayCount(counts.yesterdayTotal);
-              });
+            setData(filteredRows.slice(startIndex, startIndex + limit));
+            setTotalRecords(filteredRows.length);
+            setTotalPages(Math.ceil(filteredRows.length / limit) || 1);
+            setCurrentPage(page);
+            setPerPage(limit);
+
+            if (!hasApiStats && allRows.length > filteredRows.length) {
+              const counts = countTodayAndYesterday(allRows);
+
+              setTodayCount(counts.todayTotal);
+              setYesterdayCount(counts.yesterdayTotal);
+            }
+
+            return;
+          }
+
+          const visibleRows = hasDateFilter
+            ? rows.filter((item) => isWithinDateRange(item?.created_at, startDate, endDate))
+            : rows;
+
+          const visibleTotal = hasDateFilter ? visibleRows.length : total;
+
+          setData(visibleRows);
+          setTotalRecords(visibleTotal);
+          setTotalPages(hasDateFilter ? Math.ceil(visibleTotal / limit) || 1 : result.totalPages || Math.ceil(total / limit) || 1);
+          setCurrentPage(result.currentPage || page);
+          setPerPage(result.perPage || limit);
+
+          if (!hasApiStats && !hasDateFilter) {
+            if (total <= rows.length) {
+              const counts = countTodayAndYesterday(rows);
+
+              setTodayCount(counts.todayTotal);
+              setYesterdayCount(counts.yesterdayTotal);
+            } else {
+              // Fallback when backend doesn't return today/yesterday counts on paginated responses
+              fetch(
+                `${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/call-tracking?page=1&perPage=${Math.min(total, 5000)}`,
+                {
+                  method: 'GET',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `${activeToken}`
+                  }
+                }
+              )
+                .then((countRes) => countRes.json())
+                .then((countResult) => {
+                  const allRows = Array.isArray(countResult?.data) ? countResult.data : rows;
+                  const counts = countTodayAndYesterday(allRows);
+
+                  setTodayCount(counts.todayTotal);
+                  setYesterdayCount(counts.yesterdayTotal);
+                })
+                .catch(() => {
+                  const counts = countTodayAndYesterday(rows);
+
+                  setTodayCount(counts.todayTotal);
+                  setYesterdayCount(counts.yesterdayTotal);
+                });
+            }
           }
         } else {
           setErrorMessage(result.message || 'Failed to fetch call tracking records');
@@ -197,15 +287,27 @@ const CallTrackingPage = () => {
 
   useEffect(() => {
     if (token) {
-      fetchCallTracking(1, 10);
+      fetchCallTracking(1, 10, fromDate, toDate);
     }
-  }, [token, fetchCallTracking]);
+  }, [token, fromDate, toDate, fetchCallTracking]);
 
   const handlePageChange = (zeroBasedPage, newPageSize) => {
     const pageNum = zeroBasedPage + 1;
 
-    fetchCallTracking(pageNum, newPageSize || perPage);
+    fetchCallTracking(pageNum, newPageSize || perPage, fromDate, toDate);
   };
+
+  const applyDateRange = (nextFrom, nextTo) => {
+    setFromDate(nextFrom);
+    setToDate(nextTo);
+    setCurrentPage(1);
+    setPerPage(10);
+  };
+
+  const todayStr = getOffsetDateString(0);
+  const yesterdayStr = getOffsetDateString(-1);
+  const last7DaysStr = getOffsetDateString(-6);
+  const hasDateFilter = Boolean(fromDate || toDate);
 
   const columns = [
     {
@@ -333,7 +435,7 @@ const CallTrackingPage = () => {
           <Button
             variant="outlined"
             startIcon={<RefreshIcon />}
-            onClick={() => fetchCallTracking(currentPage, perPage)}
+            onClick={() => fetchCallTracking(currentPage, perPage, fromDate, toDate)}
             disabled={loading}
             sx={{ borderRadius: 2 }}
           >
@@ -350,7 +452,7 @@ const CallTrackingPage = () => {
             </Avatar>
             <div>
               <Typography variant="caption" color="textSecondary">
-                TOTAL CALL CLICKING
+                {hasDateFilter ? 'FILTERED CALL CLICKING' : 'TOTAL CALL CLICKING'}
               </Typography>
               <Typography variant="h5" sx={{ fontWeight: 700 }}>
                 {totalRecords}
@@ -400,6 +502,84 @@ const CallTrackingPage = () => {
         <Card sx={{ borderRadius: 2, boxShadow: 1, overflow: 'hidden' }}>
           <Box
             sx={{
+              p: 2,
+              borderBottom: '1px solid #f0f0f0',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 2
+            }}
+          >
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
+              <TextField
+                label="From Date"
+                type="date"
+                size="small"
+                value={fromDate}
+                onChange={(e) => {
+                  const nextFrom = e.target.value;
+
+                  applyDateRange(nextFrom, toDate && nextFrom && nextFrom > toDate ? nextFrom : toDate);
+                }}
+                InputLabelProps={{ shrink: true }}
+                inputProps={{ max: toDate || undefined }}
+                sx={{ minWidth: 165 }}
+              />
+              <TextField
+                label="To Date"
+                type="date"
+                size="small"
+                value={toDate}
+                onChange={(e) => {
+                  const nextTo = e.target.value;
+
+                  applyDateRange(fromDate && nextTo && nextTo < fromDate ? nextTo : fromDate, nextTo);
+                }}
+                InputLabelProps={{ shrink: true }}
+                inputProps={{ min: fromDate || undefined }}
+                sx={{ minWidth: 165 }}
+              />
+              <Button
+                size="small"
+                variant={fromDate === todayStr && toDate === todayStr ? 'contained' : 'outlined'}
+                onClick={() => applyDateRange(todayStr, todayStr)}
+              >
+                Today
+              </Button>
+              <Button
+                size="small"
+                variant={fromDate === yesterdayStr && toDate === yesterdayStr ? 'contained' : 'outlined'}
+                onClick={() => applyDateRange(yesterdayStr, yesterdayStr)}
+              >
+                Yesterday
+              </Button>
+              <Button
+                size="small"
+                variant={fromDate === last7DaysStr && toDate === todayStr ? 'contained' : 'outlined'}
+                onClick={() => applyDateRange(last7DaysStr, todayStr)}
+              >
+                Last 7 Days
+              </Button>
+              {hasDateFilter && (
+                <Button
+                  size="small"
+                  color="inherit"
+                  startIcon={<ClearIcon />}
+                  onClick={() => applyDateRange('', '')}
+                >
+                  Clear
+                </Button>
+              )}
+            </Box>
+            {hasDateFilter && (
+              <Typography variant="body2" color="textSecondary">
+                {`${fromDate || '...'} to ${toDate || '...'}`}
+              </Typography>
+            )}
+          </Box>
+          <Box
+            sx={{
               width: '100%',
               '& .MuiDataGrid-root': {
                 border: 'none'
@@ -422,6 +602,7 @@ const CallTrackingPage = () => {
             }}
           >
             <CommonDataTable
+              key={`${fromDate}-${toDate}`}
               columns={columns}
               items={data}
               totalRecords={totalRecords}

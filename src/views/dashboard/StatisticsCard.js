@@ -20,6 +20,7 @@ import CalendarClock from 'mdi-material-ui/CalendarClock';
 import DotsVertical from 'mdi-material-ui/DotsVertical';
 import Car from 'mdi-material-ui/Car';
 import AccountClock from 'mdi-material-ui/AccountClock';
+import {  PhoneInTalk, PhoneAndroid } from '@mui/icons-material';
 
 const StatisticsCard = ({data}) => {
   const theme = useTheme();
@@ -30,6 +31,8 @@ const StatisticsCard = ({data}) => {
     activeDrivers: 0,
     ongoingActiveRide: 0,
     busyDriver: 0,
+    todayCallTracking: 0,
+    totalCallTracking: 0,
   });
 
 
@@ -42,6 +45,8 @@ const StatisticsCard = ({data}) => {
       todayBooktripCount:data.todayBooktripCount || 0,
       ongoingActiveRide: data.ongoingActiveRide || 0,
       busyDriver: data.busyDriver || 0,
+      todayCallTracking: data.todayCallTracking || 0,
+      totalCallTracking: data.totalCallTracking || 0,
     });
 
   }, [data]);
@@ -95,11 +100,27 @@ const StatisticsCard = ({data}) => {
       icon: <AccountClock sx={{ fontSize: 28 }} />,
       link: '/drivers?driver_type=busy',
     },
+    {
+      stats: statistics.todayCallTracking,
+      title: 'Today Call Tracking',
+      color: theme.palette.success.dark,
+      bgColor: '#E6F4EA',
+      icon: <PhoneInTalk sx={{ fontSize: 28 }} />,
+      link: '/call-tracking/',
+    },
+    {
+      stats: statistics.totalCallTracking,
+      title: 'Total Call Tracking',
+      color: theme.palette.info.main,
+      bgColor: '#E3F2FD',
+      icon: <PhoneAndroid sx={{ fontSize: 28 }} />,
+      link: '/call-tracking/',
+    },
   ];
   
   const renderStats = () =>
     statisticsData.map((item, index) => (
-      <Grid item xs={12} sm={6} md={4} key={index}>
+      <Grid item xs={12} sm={6} md={3} key={index}>
         <Link href={item.link} passHref legacyBehavior>
           <Box
             component="a"

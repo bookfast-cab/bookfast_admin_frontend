@@ -17,8 +17,10 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import ConfirmationDialog from 'src/components/Confirmation'
 import AdvanceBookingDrawer from './AdvanceBookingDrawer'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import CancelIcon from '@mui/icons-material/Cancel';
 import { Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
 import ExportButton from 'src/components/export'
+import CancelAdvanceBookingDialog from 'src/components/CancelAdvanceBookingDialog'
 
 // import AdvanceBookingDrawer from './AdvanceBookingDrawer' // optional detail drawer
 
@@ -47,6 +49,9 @@ const AdvanceBookingManagement = () => {
   };
   const [deleteId, setDeleteId] = useState(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
+  const [selectedCancelBooking, setSelectedCancelBooking] = useState(null)
+  const [pageIndex, setPageIndex] = useState(0)
 
   const router = useRouter()
 
@@ -61,9 +66,11 @@ const AdvanceBookingManagement = () => {
   }
 
   const fetchAdvanceBookings = async (page_num = 0, perPage = 10) => {
+    setPageIndex(page_num)
+
     const queryParams = new URLSearchParams({
       page: page_num,
-      perPage, perPage,
+      perPage,
       search: searchText
     }).toString()
 
@@ -158,6 +165,23 @@ const AdvanceBookingManagement = () => {
     setConfirmOpen(false);
     setDeleteId(null);
   };
+
+  const handleOpenCancelDialog = (row) => {
+    setSelectedCancelBooking(row)
+    setCancelDialogOpen(true)
+  }
+
+  const handleCloseCancelDialog = () => {
+    setCancelDialogOpen(false)
+    setSelectedCancelBooking(null)
+  }
+
+  const handleCancelSuccess = (message) => {
+    setSuccessMessage(message || 'Advance duty cancelled successfully')
+    handleCloseCancelDialog()
+    handleDrawerClose()
+    fetchAdvanceBookings(pageIndex, perPage)
+  }
 
   const handleConfirmDelete = () => {
     if (deleteId) {
@@ -311,7 +335,7 @@ const AdvanceBookingManagement = () => {
   field: 'actions',
   headerName: 'Actions',
   flex: 1,
-  minWidth: 140,
+  minWidth: 180,
   sortable: false,
   filterable: false,
   renderCell: (params) => (
@@ -351,6 +375,27 @@ const AdvanceBookingManagement = () => {
             }}
           >
             <EditIcon sx={{ color: 'blue', fontSize: '20px' }} />
+          </IconButton>
+        </Tooltip>
+      )}
+
+      {[1, 3].includes(params.row.status) && (
+        <Tooltip title="Cancel Advance Duty" arrow>
+          {console.log(params.row.status)}
+          <IconButton
+            onClick={() => handleOpenCancelDialog(params.row)}
+            sx={{
+              backgroundColor: '#f0f0f0',
+              borderRadius: '8px',
+              padding: '5px',
+              marginRight: '5px',
+              transition: '0.2s',
+              '&:hover': {
+                backgroundColor: '#e0e0e0'
+              }
+            }}
+          >
+            <CancelIcon sx={{ color: '#ed6c02', fontSize: '20px' }} />
           </IconButton>
         </Tooltip>
       )}
@@ -467,11 +512,19 @@ const AdvanceBookingManagement = () => {
         title="Confirm Delete"
         content="Are you sure you want to delete this trip? This action cannot be undone."
       />
+      <CancelAdvanceBookingDialog
+        open={cancelDialogOpen}
+        booking={selectedCancelBooking}
+        token={token}
+        onClose={handleCloseCancelDialog}
+        onSuccess={handleCancelSuccess}
+        onError={(msg) => setErrorMessage(msg)}
+      />
       <AdvanceBookingDrawer
         open={drawerOpen}
         onClose={handleDrawerClose}
         data={selectedRow}
-
+        onCancelClick={handleOpenCancelDialog}
       />
       <Dialog open={openUpdateStatusDialog} onClose={handleCloseUpdateStatusDialog}>
         <DialogTitle>Advance booking status</DialogTitle>

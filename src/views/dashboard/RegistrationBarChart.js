@@ -150,4 +150,3 @@ const RegistrationBarChart = ({ title, dataKey, seriesKey, seriesLabel }) => {
 };
 
 export default RegistrationBarChart;
-
