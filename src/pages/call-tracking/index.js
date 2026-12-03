@@ -452,7 +452,7 @@ const CallTrackingPage = () => {
             </Avatar>
             <div>
               <Typography variant="caption" color="textSecondary">
-                {hasDateFilter ? 'FILTERED CALL CLICKING' : 'TOTAL CALL CLICKING'}
+                {hasDateFilter ? 'FILTERED CALL CLICKING' : 'TOTAL WEBSITE CALL'}
               </Typography>
               <Typography variant="h5" sx={{ fontWeight: 700 }}>
                 {totalRecords}
@@ -470,7 +470,7 @@ const CallTrackingPage = () => {
             </Avatar>
             <div>
               <Typography variant="caption" color="textSecondary">
-                TODAY CALL CLICKING
+                TODAY WEBSITE CALL
               </Typography>
               <Typography variant="h5" sx={{ fontWeight: 700, color: '#2e7d32' }}>
                 {todayCount}
@@ -488,7 +488,7 @@ const CallTrackingPage = () => {
             </Avatar>
             <div>
               <Typography variant="caption" color="textSecondary">
-                YESTERDAY CALL CLICKING
+                YESTERDAY WEBSITE CALL
               </Typography>
               <Typography variant="h5" sx={{ fontWeight: 700, color: '#e65100' }}>
                 {yesterdayCount}

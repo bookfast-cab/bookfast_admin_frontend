@@ -102,7 +102,7 @@ const StatisticsCard = ({data}) => {
     },
     {
       stats: statistics.todayCallTracking,
-      title: 'Today Call Tracking',
+      title: 'Website call today',
       color: theme.palette.success.dark,
       bgColor: '#E6F4EA',
       icon: <PhoneInTalk sx={{ fontSize: 28 }} />,
@@ -110,7 +110,7 @@ const StatisticsCard = ({data}) => {
     },
     {
       stats: statistics.totalCallTracking,
-      title: 'Total Call Tracking',
+      title: 'Website call total',
       color: theme.palette.info.main,
       bgColor: '#E3F2FD',
       icon: <PhoneAndroid sx={{ fontSize: 28 }} />,
