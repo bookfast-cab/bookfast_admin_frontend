@@ -56,8 +56,13 @@ const BRAND_COLORS = {
 const getAdvanceBookingStatusLabel = (status) => {
   switch (status) {
     case 0: return { label: 'No driver accepted yet', color: BRAND_COLORS.warning };
-    case 1: return { label: 'Booked', color: BRAND_COLORS.success };
-    default: return { label: 'Unknown', color: BRAND_COLORS.secondary };
+    case 1:
+    case 3:
+      return { label: 'Booked', color: BRAND_COLORS.success };
+    case 2:
+    case 4:
+      return { label: 'Cancelled', color: BRAND_COLORS.error };
+    default: return { label: 'Cancelled', color: BRAND_COLORS.error };
   }
 };
 
@@ -86,7 +91,7 @@ const InfoRow = ({ label, value, highlight = false }) => (
   </Grid>
 );
 
-const AdvanceBookingDrawer = ({ open, onClose, data = {} }) => {
+const AdvanceBookingDrawer = ({ open, onClose, data = {}, onCancelClick }) => {
   const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null;
   
   const [bgColor, setBgColor] = useState(BRAND_COLORS.primaryLight);
@@ -262,8 +267,7 @@ const AdvanceBookingDrawer = ({ open, onClose, data = {} }) => {
                   borderRadius: 2
                 }}
               >
-                <Stack direction="row" alignItems="center" spacing={2}>
-                  
+                <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2} sx={{ pr: 5 }}>
                   <Box>
                     <Typography 
                       variant="h6" 
@@ -279,6 +283,18 @@ const AdvanceBookingDrawer = ({ open, onClose, data = {} }) => {
                       {data.contact_mobile}
                     </Typography>
                   </Box>
+
+                  {onCancelClick && [1, 3].includes(data?.status) && (
+                    <Button
+                      variant="outlined"
+                      color="error"
+                      size="small"
+                      startIcon={<CancelIcon />}
+                      onClick={() => onCancelClick(data)}
+                    >
+                      Cancel Advance Duty
+                    </Button>
+                  )}
                 </Stack>
               </Paper>
 

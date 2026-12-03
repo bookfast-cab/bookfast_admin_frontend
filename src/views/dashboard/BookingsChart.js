@@ -7,7 +7,6 @@ const BarsDataset = () => (
     dataKey="driverRegistrations"
     seriesKey="drivers"
     seriesLabel="Drivers Registered"
-    accentColor="#10B981"
   />
 );
 

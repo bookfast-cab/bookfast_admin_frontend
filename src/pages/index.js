@@ -1,12 +1,13 @@
 // src/views/dashboard/Dashboard.js
 import Grid from '@mui/material/Grid';
+import ApexChartWrapper from 'src/@core/styles/libs/react-apexcharts';
 import StatisticsCard from 'src/views/dashboard/StatisticsCard';
 import UserChart from 'src/views/dashboard/UsersChart';
 import BookingsChart from 'src/views/dashboard/BookingsChart';
-import dynamic from 'next/dynamic';
-import { useState, useEffect, useCallback } from 'react';
-import { Box, Typography, Button } from '@mui/material';
-import RefreshIcon from '@mui/icons-material/Refresh';
+import dynamic from 'next/dynamic'; // Import dynamic from next
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/router';
+import { Box } from '@mui/material';
 import StatisticsCardSide from 'src/views/dashboard/StatisticsCardSide';
 import { toLocalDateString } from 'src/utils/utils';
 
@@ -88,135 +89,124 @@ const Dashboard = () => {
 
   const [customerData, setCustomerData] = useState([0, 0]); // For membership data
 
-  const [loading, setLoading] = useState(false);
 
-  const [statistics, setStatistics] = useState({
-    customers: 0,
-    drivers: 0,
-    activeDrivers: 0,
-    todayBooktripCount: 0,
-    todayNewCustomers: 0,
-    todayNewDrivers: 0,
-    missedTripCount: 0,
-    deviceDetails: [],
-    ongoingActiveRide: 0,
-    busyDriver: 0,
-    todayCallTracking: 0,
-    totalCallTracking: 0,
-  });
+   const [statistics, setStatistics] = useState({
+      customers: 0,
+      drivers: 0,
+      activeDrivers: 0,
+      todayBooktripCount:0,
+      todayNewCustomers:0,
+      todayNewDrivers:0,
+      missedTripCount:0,
+      deviceDetails:[],
+      ongoingActiveRide: 0,
+      busyDriver: 0,
+      todayCallTracking: 0,
+      totalCallTracking: 0
+    });
 
-  const getStatistics = useCallback(async () => {
-    const activeToken = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null;
 
-    if (!activeToken) return;
+  const router = useRouter();
 
-    setLoading(true);
-
-    try {
-      const [statsSettled, callTrackingSettled] = await Promise.allSettled([
-        fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/statistics`, {
-          headers: {
-            Authorization: `${activeToken}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-        }).then((res) => res.json()),
-        fetchCallTrackingSummary(activeToken),
-      ]);
-
-      const statsData =
-        statsSettled.status === 'fulfilled' && statsSettled.value?.data ? statsSettled.value.data : {};
-
-      const callSummary =
-        callTrackingSettled.status === 'fulfilled'
-          ? callTrackingSettled.value
-          : { totalCallTracking: 0, todayCallTracking: 0 };
-
-      setStatistics({
-        customers: statsData.customers || 0,
-        drivers: statsData.drivers || 0,
-        activeDrivers: statsData.activeDrivers || 0,
-        todayBooktripCount: statsData.todayBooktripCount || 0,
-        todayNewCustomers: statsData.todayNewCustomers || 0,
-        todayNewDrivers: statsData.todayNewDrivers || 0,
-        missedTripCount: statsData.missedTripCount || 0,
-        deviceDetails: statsData.deviceDetails || [],
-        todayTripCount: statsData.todayTripCount || 0,
-        todayadvanceDutyCount: statsData.todayadvanceDutyCount || 0,
-        todaypartnerDutyCount: statsData.todaypartnerDutyCount || 0,
-        ongoingActiveRide: statsData.ongoingActiveRide || 0,
-        busyDriver: statsData.busyDriver || 0,
-        todayCallTracking:
-          statsData.todayCallTracking ?? statsData.today_call_tracking ?? callSummary.todayCallTracking,
-        totalCallTracking:
-          statsData.totalCallTracking ?? statsData.total_call_tracking ?? callSummary.totalCallTracking,
-      });
-    } catch (error) {
-      console.error('Error fetching statistics:', error);
-    } finally {
-      setLoading(false);
+ 
+    let token;
+    if (typeof window !== 'undefined') {
+      token = localStorage.getItem('access_token');
     }
-  }, []);
+  
+    useEffect(() => {
+      let statsProvidedCallTracking = false;
 
-  useEffect(() => {
-    getStatistics();
-  }, [getStatistics]);
+      const getStatistics = async () => {
+        try {
+          const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/statistics`, {
+            headers: {
+              Authorization: `${token}`,
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+          });
+          const data = await response.json();
+          const apiTodayCall = data.data?.todayCallTracking ?? data.data?.today_call_tracking;
+          const apiTotalCall = data.data?.totalCallTracking ?? data.data?.total_call_tracking;
+
+          if (apiTodayCall !== undefined && apiTodayCall !== null && apiTotalCall !== undefined && apiTotalCall !== null) {
+            statsProvidedCallTracking = true;
+          }
+
+          setStatistics((prev) => ({
+            ...prev,
+            customers: data.data.customers || 0,
+            drivers: data.data.drivers || 0,
+            activeDrivers: data.data.activeDrivers || 0,
+            todayBooktripCount:data.data.todayBooktripCount || 0,
+            todayNewCustomers:data.data.todayNewCustomers || 0,
+            todayNewDrivers:data.data.todayNewDrivers || 0,
+            missedTripCount:data.data.missedTripCount || 0,
+            deviceDetails:data.data.deviceDetails || [],
+            todayTripCount:data.data.todayTripCount || 0,
+            todayadvanceDutyCount:data.data.todayadvanceDutyCount || 0,
+            todaypartnerDutyCount:data.data.todaypartnerDutyCount || 0,
+            ongoingActiveRide: data.data.ongoingActiveRide || 0,
+            busyDriver: data.data.busyDriver || 0,
+            todayCallTracking: apiTodayCall ?? prev.todayCallTracking,
+            totalCallTracking: apiTotalCall ?? prev.totalCallTracking,
+          }));
+        } catch (error) {
+          console.error('Error fetching statistics:', error);
+        }
+      };
+
+      const getCallTracking = async () => {
+        try {
+          const summary = await fetchCallTrackingSummary(token);
+
+          if (statsProvidedCallTracking) return;
+
+          setStatistics((prev) => ({
+            ...prev,
+            todayCallTracking: summary.todayCallTracking,
+            totalCallTracking: summary.totalCallTracking,
+          }));
+        } catch (error) {
+          console.error('Error fetching call tracking summary:', error);
+        }
+      };
+
+      getStatistics();
+      getCallTracking();
+    }, []);
+
 
   return (
-    <Box>
+ 
       <Box
         sx={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 2,
-          mb: 3,
+          backgroundColor: '#fff',
+         
         }}
       >
-        <div>
-          <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.01em' }}>
-            Dashboard Overview
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Live fleet operations, registrations, device analytics &amp; call tracking
-          </Typography>
-        </div>
-        <Button
-          variant="outlined"
-          size="small"
-          startIcon={<RefreshIcon />}
-          onClick={getStatistics}
-          disabled={loading}
-          sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 600 }}
-        >
-          {loading ? 'Refreshing...' : 'Refresh'}
-        </Button>
-      </Box>
-
-      <Grid container spacing={3}>
-        <Grid item xs={12}>
-          <StatisticsCard data={statistics} />
-        </Grid>
-
-        <Grid item xs={12}>
-          <Grid container spacing={3} alignItems="stretch">
-            <Grid item xs={12} lg={8}>
-              <Charts data={statistics} />
-            </Grid>
-            <Grid item xs={12} lg={4}>
-              <StatisticsCardSide data={statistics} />
+        <Grid container spacing={6}>
+          <Grid item xs={12} md={12}>
+            <StatisticsCard data={statistics} />
+          </Grid>
+          <Grid item xs={12} md={12}>
+            <Grid container spacing={2}>
+              <Grid item xs={12} md={9}>
+                <Charts  data={statistics} />
+              </Grid>
+              <Grid item xs={12} md={3}>
+                 <StatisticsCardSide data={statistics} />
+              </Grid>
             </Grid>
           </Grid>
+          <Grid item xs={12} md={6}>
+            <UserChart />
+          </Grid>
+          <Grid item xs={12} md={6}>
+            <BookingsChart />
+          </Grid>
         </Grid>
-
-        <Grid item xs={12} md={6}>
-          <UserChart />
-        </Grid>
-        <Grid item xs={12} md={6}>
-          <BookingsChart />
-        </Grid>
-      </Grid>
-    </Box>
+      </Box>
   );
 };
 
