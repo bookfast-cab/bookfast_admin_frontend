@@ -83,7 +83,7 @@ const InfoRow = ({ label, value, highlight = false }) => (
         variant="body2"
         color={highlight ? BRAND_COLORS.primary : BRAND_COLORS.textPrimary}
         fontWeight={highlight ? 600 : 400}
-        sx={{ wordBreak: 'break-word' }}
+        sx={{ wordBreak: 'break-word', whiteSpace: 'pre-line' }}
       >
         {value ?? '—'}
       </Typography>

@@ -15,16 +15,59 @@ import MuiAlert from '@mui/material/Alert';
 import FormControl from '@mui/material/FormControl';
 
 import { useRouter } from 'next/router';
-import { Autocomplete, LoadScript } from '@react-google-maps/api';
+import { Autocomplete, useJsApiLoader } from '@react-google-maps/api';
 import InputLabel from '@mui/material/InputLabel';
+import CircularProgress from '@mui/material/CircularProgress';
+import { appendAdvanceDutyDisclaimer } from 'src/utils/utils';
+import {
+    fetchManualAdvanceDutyById,
+    assignManualAdvanceDuty,
+} from 'src/apis/manualAdvanceDutyApis';
+import {
+    GOOGLE_MAPS_API_KEY,
+    GOOGLE_MAPS_LIBRARIES,
+    normalizeTimeForInput,
+} from 'src/views/manual-advance-duty/constants';
+
+
+const resolveCabCategoryId = (rawVehicleType, categories = []) => {
+    if (!rawVehicleType || !Array.isArray(categories) || categories.length === 0) return '';
+
+    const rawStr = String(rawVehicleType).trim();
+    const byId = categories.find((v) => String(v.id) === rawStr);
+
+    if (byId) return byId.id;
+
+    const byName = categories.find(
+        (v) => v.vehicle_type && v.vehicle_type.toLowerCase() === rawStr.toLowerCase()
+    );
+
+    return byName ? byName.id : '';
+};
 
 
 const AddAdvanceBooking = () => {
     const router = useRouter();
+    const manualDutyId = router.isReady ? router.query?.manual_duty_id : null;
     const [successMessage, setSuccessMessage] = useState('');
     const [errorMessage, setErrorMessage] = useState('');
 
     const [vehicleCategories, setVehicleCategories] = useState([]);
+    const [manualDutyLoading, setManualDutyLoading] = useState(false);
+    const [manualDutyLoaded, setManualDutyLoaded] = useState(false);
+    const [rawManualVehicleType, setRawManualVehicleType] = useState('');
+    const [submitting, setSubmitting] = useState(false);
+    const geocodedDutyRef = useRef(false);
+
+    const { isLoaded: isGoogleMapsLoaded } = useJsApiLoader({
+        id: 'script-loader',
+        googleMapsApiKey: GOOGLE_MAPS_API_KEY,
+        libraries: GOOGLE_MAPS_LIBRARIES,
+    });
+
+    const mapsReady =
+        isGoogleMapsLoaded ||
+        (typeof window !== 'undefined' && Boolean(window.google?.maps?.places));
 
     useEffect(() => {
         fetchVehicleCategories();
@@ -61,6 +104,171 @@ const AddAdvanceBooking = () => {
     });
 
     const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null;
+
+    useEffect(() => {
+        if (!router.isReady || !manualDutyId) return;
+
+        let active = true;
+        geocodedDutyRef.current = false;
+        setManualDutyLoading(true);
+
+        const loadManualDuty = async () => {
+            try {
+                const res = await fetchManualAdvanceDutyById(manualDutyId);
+                const duty = res?.data || res;
+
+                if (!active || !duty) return;
+
+                const bookingDate = duty.booking_date ? String(duty.booking_date).slice(0, 10) : '';
+                const pickupTime = normalizeTimeForInput(duty.pickup_time) || '00:00';
+                const formattedDate = bookingDate ? `${bookingDate}T${pickupTime}` : '';
+                const rawVehicle = duty.vehicle_type || duty.driver_vehicle_type || '';
+                const mobileValue = duty.customer_nos || duty.customer_whatsapp_nos || duty.agent_number || '';
+                const agentNameValue = duty.agent_name || duty.staff_name || '';
+
+                setRawManualVehicleType(rawVehicle);
+
+                setFormData((prev) => ({
+                    ...prev,
+                    pickup: duty.pickup_location || prev.pickup,
+                    drop: duty.drop_location || prev.drop,
+                    mobileNumber: mobileValue || prev.mobileNumber,
+                    date: formattedDate || prev.date,
+                    agent_name: agentNameValue || prev.agent_name,
+                }));
+
+                setManualDutyLoaded(true);
+            } catch (error) {
+                console.error('Error loading manual advance duty:', error);
+                if (active) {
+                    setErrorMessage(error.message || 'Failed to load manual advance duty details');
+                }
+            } finally {
+                if (active) {
+                    setManualDutyLoading(false);
+                }
+            }
+        };
+
+        loadManualDuty();
+
+        return () => {
+            active = false;
+        };
+    }, [router.isReady, manualDutyId]);
+
+    useEffect(() => {
+        if (!rawManualVehicleType || vehicleCategories.length === 0) return;
+
+        const matchedId = resolveCabCategoryId(rawManualVehicleType, vehicleCategories);
+
+        if (matchedId) {
+            setFormData((prev) => (prev.cabCategory ? prev : { ...prev, cabCategory: matchedId }));
+        }
+    }, [rawManualVehicleType, vehicleCategories]);
+
+    useEffect(() => {
+        if (
+            !manualDutyId ||
+            !manualDutyLoaded ||
+            !mapsReady ||
+            geocodedDutyRef.current ||
+            typeof window === 'undefined' ||
+            !window.google?.maps
+        ) {
+            return;
+        }
+
+        if (!formData.pickup && !formData.drop) return;
+
+        geocodedDutyRef.current = true;
+        const geocoder = new window.google.maps.Geocoder();
+
+        const geocodeAddress = (address) =>
+            new Promise((resolve) => {
+                if (!address) {
+                    resolve(null);
+
+                    return;
+                }
+
+                geocoder.geocode({ address }, (results, status) => {
+                    if (status === 'OK' && results?.[0]?.geometry?.location) {
+                        resolve({
+                            lat: results[0].geometry.location.lat(),
+                            lng: results[0].geometry.location.lng(),
+                        });
+                    } else {
+                        resolve(null);
+                    }
+                });
+            });
+
+        const resolveLocationsAndDistance = async () => {
+            const pickupCoords =
+                formData.pickupLat && formData.pickupLng
+                    ? { lat: parseFloat(formData.pickupLat), lng: parseFloat(formData.pickupLng) }
+                    : await geocodeAddress(formData.pickup);
+
+            const dropCoords =
+                formData.dropLat && formData.dropLng
+                    ? { lat: parseFloat(formData.dropLat), lng: parseFloat(formData.dropLng) }
+                    : await geocodeAddress(formData.drop);
+
+            setFormData((prev) => ({
+                ...prev,
+                pickupLat: prev.pickupLat || pickupCoords?.lat || '',
+                pickupLng: prev.pickupLng || pickupCoords?.lng || '',
+                dropLat: prev.dropLat || dropCoords?.lat || '',
+                dropLng: prev.dropLng || dropCoords?.lng || '',
+            }));
+
+            if (pickupCoords && dropCoords) {
+                const service = new window.google.maps.DistanceMatrixService();
+
+                service.getDistanceMatrix(
+                    {
+                        origins: [pickupCoords],
+                        destinations: [dropCoords],
+                        travelMode: window.google.maps.TravelMode.DRIVING,
+                        unitSystem: window.google.maps.UnitSystem.METRIC,
+                    },
+                    (response, status) => {
+                        if (status === 'OK') {
+                            const element = response?.rows?.[0]?.elements?.[0];
+                            if (element?.status === 'OK') {
+                                setFormData((prev) => {
+                                    const durationText = element.duration?.text || '';
+
+                                    return {
+                                        ...prev,
+                                        distance: element.distance?.text || prev.distance,
+                                        estimatedTime: durationText || prev.estimatedTime,
+                                        enddate:
+                                            prev.date && durationText
+                                                ? calculateEndDate(prev.date, durationText)
+                                                : prev.enddate,
+                                    };
+                                });
+                            }
+                        }
+                    }
+                );
+            }
+        };
+
+        resolveLocationsAndDistance();
+    }, [
+        manualDutyId,
+        manualDutyLoaded,
+        mapsReady,
+        formData.pickup,
+        formData.drop,
+        formData.pickupLat,
+        formData.pickupLng,
+        formData.dropLat,
+        formData.dropLng,
+    ]);
 
     const handleCloseSnackbar = () => {
         setErrorMessage('');
@@ -109,24 +317,48 @@ const AddAdvanceBooking = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-
-       
+        if (submitting) return;
+        setSubmitting(true);
 
         try {
+            const payload = {
+                ...formData,
+                message: appendAdvanceDutyDisclaimer(formData.message),
+                ...(manualDutyId ? { manual_duty_id: Number(manualDutyId) || manualDutyId } : {}),
+            };
+
             const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/createAdvanceTrip`, {
                 method: 'POST',
                 headers: {
                 'Content-Type': 'application/json',
                     Authorization: `${token}`,
                 },
-                body: JSON.stringify(formData),
+                body: JSON.stringify(payload),
             });
             const data = await response.json();
 
             if (data.success) {
+                const createdAdvanceId =
+                    data?.data?.id ?? data?.id ?? data?.insertId ?? data?.advance_trip_id ?? null;
+
+                if (manualDutyId && createdAdvanceId && !data?.manual_duty_updated) {
+                    try {
+                        await assignManualAdvanceDuty(manualDutyId, createdAdvanceId);
+                    } catch (assignErr) {
+                        console.error('Error linking manual duty assign_advance_duty_id:', assignErr);
+                        setErrorMessage(
+                            assignErr.message ||
+                                'Advance duty created, but failed to save Assign ID on manual duty'
+                        );
+                        setSubmitting(false);
+
+                        return;
+                    }
+                }
+
                 setSuccessMessage(data.message);
                 setTimeout(() => {
-                    router.push('/advanceBooking');
+                    router.push(manualDutyId ? '/manual-advance-duty' : '/advanceBooking');
                 }, 1000);
             } else {
                 setErrorMessage(data.message);
@@ -134,6 +366,8 @@ const AddAdvanceBooking = () => {
         } catch (error) {
             console.error('Error:', error);
             setErrorMessage('An error occurred. Please try again.');
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -238,23 +472,62 @@ const AddAdvanceBooking = () => {
         }
     }, []);
 
+    const renderLocationField = (fieldName, label, autocompleteInstance, setAutocompleteInstance) => {
+        const textField = (
+            <TextField
+                label={label}
+                name={fieldName}
+                value={formData[fieldName]}
+                onChange={handleChange}
+                required
+                fullWidth
+            />
+        );
+
+        if (!mapsReady) {
+            return textField;
+        }
+
+        return (
+            <Autocomplete
+                onLoad={(ref) => setAutocompleteInstance(ref)}
+                onPlaceChanged={() => handlePlaceSelect(autocompleteInstance?.getPlace?.(), fieldName)}
+            >
+                {textField}
+            </Autocomplete>
+        );
+    };
+
     return (
         <Card>
-            <LoadScript
-                googleMapsApiKey="AIzaSyA3GfFqfSjITAXoeaK_kDce__LJa8iCK7M"
-                libraries={['places', 'drawing']}
-            >
                 <CardContent>
                     <Grid container spacing={6}>
                         <Grid item xs={6}>
                             <Typography variant="h6">Add Notification Message</Typography>
                         </Grid>
                         <Grid item xs={6} style={{ textAlign: 'right' }}>
-                            <Button variant="contained" onClick={() => router.push('/trip-notifications')}>
+                            <Button
+                                variant="contained"
+                                onClick={() =>
+                                    router.push(manualDutyId ? '/manual-advance-duty' : '/trip-notifications')
+                                }
+                            >
                                 Back
                             </Button>
                         </Grid>
                     </Grid>
+
+                    {manualDutyId && (
+                        <MuiAlert
+                            severity="info"
+                            sx={{ mt: 2, mb: 1 }}
+                            icon={manualDutyLoading ? <CircularProgress size={18} /> : undefined}
+                        >
+                            {manualDutyLoading
+                                ? `Loading Manual Advance Duty #${manualDutyId} details...`
+                                : `Assigning Manual Advance Duty #${manualDutyId}.`}
+                        </MuiAlert>
+                    )}
 
                     <form onSubmit={handleSubmit}>
                         
@@ -307,34 +580,10 @@ const AddAdvanceBooking = () => {
                         <Box sx={{ mt: 2 }}>
                             <Grid container spacing={2}>
                                 <Grid item xs={12} md={3}>
-                                    <Autocomplete
-                                        onLoad={(ref) => setPickupRef(ref)}
-                                        onPlaceChanged={() => handlePlaceSelect(pickupRef.getPlace(), 'pickup')}
-                                    >
-                                        <TextField
-                                            label="Pickup Location"
-                                            name="pickup"
-                                            value={formData.pickup}
-                                            onChange={handleChange}
-                                            required
-                                            fullWidth
-                                        />
-                                    </Autocomplete>
+                                    {renderLocationField('pickup', 'Pickup Location', pickupRef, setPickupRef)}
                                 </Grid>
                                 <Grid item xs={12} md={3}>
-                                    <Autocomplete
-                                        onLoad={(ref) => setDropRef(ref)}
-                                        onPlaceChanged={() => handlePlaceSelect(dropRef.getPlace(), 'drop')}
-                                    >
-                                        <TextField
-                                            label="Drop Location"
-                                            name="drop"
-                                            value={formData.drop}
-                                            onChange={handleChange}
-                                            required
-                                            fullWidth
-                                        />
-                                    </Autocomplete>
+                                    {renderLocationField('drop', 'Drop Location', dropRef, setDropRef)}
                                 </Grid>
                                 <Grid item xs={12} md={3}>
                                     <TextField
@@ -465,8 +714,8 @@ const AddAdvanceBooking = () => {
                         </Box>
 
 
-                        <Button sx={{ mt: 3 }} variant="contained" color="primary" type="submit">
-                            Submit
+                        <Button sx={{ mt: 3 }} variant="contained" color="primary" type="submit" disabled={submitting}>
+                            {submitting ? 'Submitting...' : 'Submit'}
                         </Button>
 
                         {/* Snackbars */}
@@ -483,7 +732,6 @@ const AddAdvanceBooking = () => {
                         </Snackbar>
                     </form>
                 </CardContent>
-            </LoadScript>
         </Card>
     );
 };

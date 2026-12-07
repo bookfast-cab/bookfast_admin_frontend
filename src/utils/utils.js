@@ -44,6 +44,23 @@ export const toLocalDateString = (dateInput) => {
 };
 
 
+export const ADVANCE_DUTY_DISCLAIMER =
+  'ध्यान दें: गाड़ी या ड्राइवर की जानकारी में कोई बदलाव नहीं होना चाहिए, वरना ID एक हफ़्ते के लिए ब्लॉक कर दी जाएगी और कमीशन वापस नहीं किया जाएगा';
+
+export const appendAdvanceDutyDisclaimer = (message = '') => {
+  const trimmed = String(message || '').trimEnd();
+
+  if (!trimmed) {
+    return ADVANCE_DUTY_DISCLAIMER;
+  }
+
+  if (trimmed.includes(ADVANCE_DUTY_DISCLAIMER)) {
+    return trimmed;
+  }
+
+  return `${trimmed}\n${ADVANCE_DUTY_DISCLAIMER}`;
+};
+
 // Function to decode buffer data and convert to coordinates
 export const decodePolygonBuffer = (bufferData) => {
   // Step 1: Decode the buffer into a string (UTF-8)

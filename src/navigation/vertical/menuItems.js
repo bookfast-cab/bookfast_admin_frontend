@@ -58,6 +58,9 @@ export const getAllMenuItems = (notificationCount = 0) => [
   { privilege: ['trips'], title: 'Trips', icon: MapSearch, path: '/trips', roles: ['admin', 'staff'] },
   { privilege: ['manual-trips'], title: 'Manual Trips', icon: FilePlus, path: '/admin-trips', roles: ['admin', 'staff'] },
 
+  { privilege: ['manual-advance-duty'], sectionTitle: 'Manual Advance Duty', icon: ClipboardList, roles: ['admin', 'staff'] },
+  { privilege: ['manual-advance-duty'], title: 'Manual Advance Duty', icon: FileDocumentEdit, path: '/manual-advance-duty', roles: ['admin', 'staff'] },
+
   { privilege: ['driver-chat'], sectionTitle: 'Chat', icon: MessageText, roles: ['admin', 'staff'] },
   { privilege: ['driver-chat'], title: 'Driver Chat', icon: MessageText, path: '/chat-driver', roles: ['admin', 'staff'] },
 

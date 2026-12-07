@@ -154,6 +154,8 @@ const StaffTable = () => {
     }
   });
 
+  const selectablePrivilegeItems = allMenuItems.filter((v) => v.type !== 'header');
+
   const staffOptions = useMemo(() => data?.filter((v) => v.userRole !== 'admin') || [], [data]);
 
   return (
@@ -244,24 +246,24 @@ const StaffTable = () => {
                                 <span style={{marginRight:"5px"}}>Select All </span>  
                                 <Checkbox edge="start" onChange={({target})=>{
                                     if(target.checked){
-                                        let privilegeitems = allMenuItems?.filter((v) => v.type !== 'header').map((v) => v.id);
+                                        let privilegeitems = selectablePrivilegeItems.map((v) => v.id);
                                         setprivilegeList(privilegeitems);
                                     } else {
                                         setprivilegeList([]);
                                     }
 
-                                }} checked={privilegeList.length === (allMenuItems?.length - 13)} tabIndex={-1} disableRipple />
+                                }} checked={selectablePrivilegeItems.length > 0 && privilegeList.length === selectablePrivilegeItems.length} tabIndex={-1} disableRipple />
                             </div>
                             <div>
                                 {(privilegeList?.length > 0) && `( ${privilegeList?.length} Item Selected )`}
                             </div> 
                         </ListSubheader>
                     }
-                    {staffId && allMenuItems.map((item) => {
+                    {staffId && allMenuItems.map((item, index) => {
                     
                         if (item.type === 'header') {
                             return (
-                            <ListSubheader key={item.id} sx={{ bgcolor: '#f5f5f5', fontWeight: 'bold' }}>
+                            <ListSubheader key={`header-${index}-${item.title}`} sx={{ bgcolor: '#f5f5f5', fontWeight: 'bold' }}>
                                 {item.title}
                             </ListSubheader>
                             );
