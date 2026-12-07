@@ -17,6 +17,7 @@ import FormControl from '@mui/material/FormControl';
 import InputLabel from '@mui/material/InputLabel';
 import Select from '@mui/material/Select';
 import MenuItem from '@mui/material/MenuItem';
+import { appendAdvanceDutyDisclaimer } from 'src/utils/utils';
 
 const EditAdvanceBooking = () => {
   const router = useRouter();
@@ -162,6 +163,11 @@ const EditAdvanceBooking = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
+      const payload = {
+        ...formData,
+        message: appendAdvanceDutyDisclaimer(formData.message),
+      };
+
       const response = await fetch(
         `${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/updateAdvanceTrip/${id}`,
         {
@@ -170,7 +176,7 @@ const EditAdvanceBooking = () => {
             'Content-Type': 'application/json',
             Authorization: `${token}`,
           },
-          body: JSON.stringify(formData),
+          body: JSON.stringify(payload),
         }
       );
       const data = await response.json();

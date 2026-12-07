@@ -84,16 +84,28 @@ const AdvanceBookingManagement = () => {
       })
 
       const response = await res.json()
-      setData(
-        response.data.map((item) => ({
-          ...item,
-          id: item.id
-        }))
-      )
+
+      const mappedRows = Array.isArray(response?.data)
+        ? response.data.map((item) => ({
+            ...item,
+            id: item.id
+          }))
+        : []
+
+      setData(mappedRows)
       setTotalRecords(response.totalRecords)
       setTotalPages(response.totalPages)
       setCurrentPage(response.currentPage)
       setPerPage(response.perPage)
+
+      if (router.query?.id) {
+        const matched = mappedRows.find((item) => String(item.id) === String(router.query.id))
+
+        if (matched) {
+          setSelectedRow((prev) => (prev ? { ...prev, ...matched } : matched))
+          setDrawerOpen(true)
+        }
+      }
     } catch (err) {
       console.error(err)
       setErrorMessage('Failed to fetch bookings')
@@ -141,6 +153,49 @@ const AdvanceBookingManagement = () => {
   useEffect(() => {
     fetchAdvanceBookings(0)
   }, [searchText])
+
+  useEffect(() => {
+    if (!router.isReady || !router.query?.id) return
+
+    const targetId = String(router.query.id).trim()
+
+    if (!targetId) return
+
+    setSearchText(targetId)
+
+    let active = true
+
+    const openBookingById = async () => {
+      try {
+        const authToken = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
+
+        const res = await fetch(
+          `${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/getAdvanceTripById/${targetId}`,
+          {
+            method: 'GET',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: authToken
+            }
+          }
+        )
+        const result = await res.json()
+
+        if (active && result?.success && result?.data) {
+          setSelectedRow((prev) => (prev ? { ...result.data, ...prev } : result.data))
+          setDrawerOpen(true)
+        }
+      } catch (err) {
+        console.error('Error fetching advance booking by ID:', err)
+      }
+    }
+
+    openBookingById()
+
+    return () => {
+      active = false
+    }
+  }, [router.isReady, router.query?.id])
 
   const handleView = (row) => {
     setSelectedRow(row);
