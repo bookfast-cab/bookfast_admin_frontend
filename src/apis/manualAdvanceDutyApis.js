@@ -177,3 +177,27 @@ export const assignManualAdvanceDuty = async (id, assignId) => {
 
   return parseJsonResponse(response, 'Failed to save assigned advance duty ID');
 };
+
+export const cancelManualAdvanceDuty = async (id, reason = '') => {
+  const headers = await getAuthHeaders(true);
+
+  const response = await fetch(`${BASE_URL}/admin/manual-advance-duties/${id}/cancel`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ cancel_reason: reason })
+  });
+
+  return parseJsonResponse(response, 'Failed to cancel manual advance duty');
+};
+
+export const sendManualAdvanceDutyMsgToDriver = async (id, amount) => {
+  const headers = await getAuthHeaders(true);
+
+  const response = await fetch(`${BASE_URL}/admin/manual-advance-duties/${id}/send-msg-to-driver`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ amount: Number(amount) })
+  });
+
+  return parseJsonResponse(response, 'Failed to send WhatsApp message to driver');
+};

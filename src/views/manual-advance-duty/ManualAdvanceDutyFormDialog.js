@@ -33,6 +33,7 @@ import {
   sanitizeDecimal,
   normalizeTimeForInput,
   toISTDateInputString,
+  isDutyCancelled,
   detectDutyAddBy,
   getLoggedInStaffDefaults
 } from './constants';
@@ -106,7 +107,12 @@ const buildInitialFormState = (initialData, vehicleCategories = []) => {
         mapped[key] = resolveVehicleCategoryValue(strVal, vehicleCategories);
       } else if (key === 'commission_received_status') {
         mapped[key] = normalizeCommissionStatus(strVal);
-      } else if (key === 'booking_date' || key === 'receiving_date' || key === 'commission_date') {
+      } else if (
+        key === 'booking_date' ||
+        key === 'return_date' ||
+        key === 'receiving_date' ||
+        key === 'commission_date'
+      ) {
         mapped[key] = toISTDateInputString(strVal);
       } else if (key === 'pickup_time') {
         mapped[key] = normalizeTimeForInput(strVal);
@@ -162,6 +168,7 @@ const ManualAdvanceDutyFormDialog = ({
   const [formData, setFormData] = useState(() => buildInitialFormState(initialData, vehicleCategories));
   const pickupAutocompleteRef = useRef(null);
   const dropAutocompleteRef = useRef(null);
+  const stopAutocompleteRef = useRef(null);
 
   const { isLoaded: isGoogleMapsLoaded } = useJsApiLoader({
     id: 'script-loader',
@@ -173,6 +180,8 @@ const ManualAdvanceDutyFormDialog = ({
     isGoogleMapsLoaded || (typeof window !== 'undefined' && Boolean(window.google?.maps?.places));
 
   const isEdit = Boolean(initialData?.id);
+  const isCancelledDuty = isDutyCancelled(initialData);
+  const isRoundTrip = String(formData.trip_type || '').trim().toLowerCase() === 'round trip';
   const effectiveMode = mode || (isEdit ? 'edit' : 'add');
   const showBookingSections = effectiveMode === 'add' || effectiveMode === 'edit';
   const showDriverSections = effectiveMode === 'driver' || effectiveMode === 'edit';
@@ -232,10 +241,19 @@ const ManualAdvanceDutyFormDialog = ({
       nextValue = sanitizeDecimal(value);
     }
 
-    setFormData((prev) => ({
-      ...prev,
-      [name]: nextValue
-    }));
+    setFormData((prev) => {
+      const updated = {
+        ...prev,
+        [name]: nextValue
+      };
+
+      if (name === 'trip_type' && String(nextValue || '').trim().toLowerCase() !== 'round trip') {
+        updated.stop_point = '';
+        updated.return_date = '';
+      }
+
+      return updated;
+    });
   };
 
   const handleInputChange = (e) => {
@@ -296,7 +314,14 @@ const ManualAdvanceDutyFormDialog = ({
   const handleFormSubmit = (e) => {
     e.preventDefault();
 
+    if (isCancelledDuty) return;
+
     const payload = { ...formData };
+
+    if (String(payload.trip_type || '').trim().toLowerCase() !== 'round trip') {
+      payload.stop_point = '';
+      payload.return_date = '';
+    }
 
     if (!isEdit) {
       // Automatic Staff & Device Audit Details on create (IP auto-captured by backend)
@@ -555,6 +580,33 @@ const ManualAdvanceDutyFormDialog = ({
                 <Grid item xs={12} md={4}>
                   {renderVehicleSelect('vehicle_type', 'VEHICLE TYPE ', 'booked-vehicle-type-label')}
                 </Grid>
+
+                {isRoundTrip && (
+                  <>
+                    <Grid item xs={12} md={8}>
+                      {renderLocationInput(
+                        'stop_point',
+                        'STOP POINT',
+                        'Search stop point on Google Maps',
+                        stopAutocompleteRef
+                      )}
+                    </Grid>
+
+                    <Grid item xs={12} sm={6} md={4}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        type="date"
+                        label="RETURN DATE"
+                        name="return_date"
+                        value={formData.return_date}
+                        onChange={handleInputChange}
+                        InputLabelProps={{ shrink: true }}
+                        inputProps={{ min: formData.booking_date || undefined }}
+                      />
+                    </Grid>
+                  </>
+                )}
               </SectionCard>
 
               {/* 2. Payment & Advance Details */}
@@ -805,7 +857,7 @@ const ManualAdvanceDutyFormDialog = ({
           <Button onClick={onClose} color="secondary" variant="outlined" disabled={submitting}>
             Cancel
           </Button>
-          <Button type="submit" variant="contained" color="primary" disabled={submitting}>
+          <Button type="submit" variant="contained" color="primary" disabled={submitting || isCancelledDuty}>
             {submitting ? (
               <CircularProgress size={22} color="inherit" />
             ) : (

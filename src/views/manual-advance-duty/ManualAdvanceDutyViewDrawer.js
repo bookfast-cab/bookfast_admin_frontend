@@ -9,15 +9,17 @@ import {
   Button,
   Paper,
   Stack,
-  CircularProgress
+  CircularProgress,
+  Alert
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
+import CancelIcon from '@mui/icons-material/Cancel';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import DirectionsCarIcon from '@mui/icons-material/DirectionsCar';
 import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
 import BadgeIcon from '@mui/icons-material/Badge';
+import SendIcon from '@mui/icons-material/Send';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import { formatDate } from 'src/utils/utils';
@@ -27,7 +29,8 @@ import {
   formatDateOnly,
   formatTimeDisplay,
   getCommissionStatusColor,
-  getVehicleTypeLabel
+  getVehicleTypeLabel,
+  isDutyCancelled
 } from './constants';
 
 const InfoRow = ({ label, value, highlight = false, onClick }) => (
@@ -94,14 +97,17 @@ const ManualAdvanceDutyViewDrawer = ({
   loading = false,
   onEdit,
   onDriverDetails,
-  onDelete,
+  onCancel,
   onAssign,
   onViewAdvanceDuty,
   onSendCustomer,
   onSendDriver,
+  onSendMsgToDriver,
   sendingAction = null
 }) => {
   const statusChipColor = getCommissionStatusColor(duty?.commission_received_status);
+  const isCancelled = isDutyCancelled(duty);
+  const isRoundTrip = String(duty?.trip_type || '').trim().toLowerCase() === 'round trip';
 
   return (
     <Drawer
@@ -161,6 +167,7 @@ const ManualAdvanceDutyViewDrawer = ({
               <Button
                 variant="contained"
                 size="small"
+                disabled={isCancelled}
                 startIcon={<EditIcon />}
                 onClick={() => onEdit && onEdit(duty)}
                 sx={{ textTransform: 'none', fontWeight: 600 }}
@@ -171,6 +178,7 @@ const ManualAdvanceDutyViewDrawer = ({
                 variant="contained"
                 color="secondary"
                 size="small"
+                disabled={isCancelled}
                 startIcon={<BadgeIcon />}
                 onClick={() => onDriverDetails && onDriverDetails(duty)}
                 sx={{ textTransform: 'none', fontWeight: 600 }}
@@ -181,7 +189,7 @@ const ManualAdvanceDutyViewDrawer = ({
                 variant="contained"
                 color="info"
                 size="small"
-                disabled={Boolean(duty.assign_advance_duty_id)}
+                disabled={isCancelled || Boolean(duty.assign_advance_duty_id)}
                 startIcon={<AssignmentIndIcon />}
                 onClick={() => onAssign && onAssign(duty)}
                 sx={{ textTransform: 'none', fontWeight: 600 }}
@@ -195,7 +203,7 @@ const ManualAdvanceDutyViewDrawer = ({
                 color="success"
                 size="small"
                 disabled={
-                  Number(duty.send_customer_msg) === 1 || Boolean(sendingAction)
+                  isCancelled || Number(duty.send_customer_msg) === 1 || Boolean(sendingAction)
                 }
                 startIcon={
                   sendingAction === 'customer' ? (
@@ -218,7 +226,7 @@ const ManualAdvanceDutyViewDrawer = ({
                 color="success"
                 size="small"
                 disabled={
-                  Number(duty.send_customer_driver_msg) === 1 || Boolean(sendingAction)
+                  isCancelled || Number(duty.send_customer_driver_msg) === 1 || Boolean(sendingAction)
                 }
                 startIcon={
                   sendingAction === 'driver' ? (
@@ -237,16 +245,51 @@ const ManualAdvanceDutyViewDrawer = ({
                     : 'Send Driver'}
               </Button>
               <Button
+                variant="contained"
+                size="small"
+                disabled={isCancelled || Boolean(sendingAction)}
+                startIcon={
+                  sendingAction === 'driver-msg' ? (
+                    <CircularProgress size={14} color="inherit" />
+                  ) : (
+                    <SendIcon />
+                  )
+                }
+                onClick={() => onSendMsgToDriver && onSendMsgToDriver(duty)}
+                sx={{
+                  textTransform: 'none',
+                  fontWeight: 600,
+                  backgroundColor: '#0288d1',
+                  '&:hover': { backgroundColor: '#0277bd' }
+                }}
+              >
+                {sendingAction === 'driver-msg' ? 'Sending...' : 'Send Msg to Driver'}
+              </Button>
+              <Button
                 variant="outlined"
                 color="error"
                 size="small"
-                startIcon={<DeleteIcon />}
-                onClick={() => onDelete && onDelete(duty)}
+                disabled={isCancelled}
+                startIcon={<CancelIcon />}
+                onClick={() => onCancel && onCancel(duty)}
                 sx={{ textTransform: 'none', fontWeight: 600 }}
               >
-                Delete
+                {isCancelled ? 'Cancelled' : 'Cancel Duty'}
               </Button>
             </Box>
+
+            {isCancelled && (
+              <Alert severity="error" sx={{ mb: 3 }}>
+                <Typography variant="body2" fontWeight={600}>
+                  This manual advance duty has been cancelled. All edit and messaging actions are disabled.
+                </Typography>
+                {duty.cancel_reason && (
+                  <Typography variant="caption" display="block" sx={{ mt: 0.5 }}>
+                    Reason: {duty.cancel_reason}
+                  </Typography>
+                )}
+              </Alert>
+            )}
 
             {/* Booking Details Header Card */}
             <SectionPaper title="Booking Details">
@@ -307,23 +350,41 @@ const ManualAdvanceDutyViewDrawer = ({
                     <Typography variant="body1" fontWeight={600} color={BRAND_COLORS.textPrimary}>
                       #{duty.id} {duty.booking_id ? `• Booking ID: ${duty.booking_id}` : ''}
                     </Typography>
-                    <Chip
-                      label={duty.commission_received_status || 'Pending'}
-                      color={statusChipColor}
-                      size="small"
-                      sx={{ fontWeight: 600, fontSize: '0.75rem' }}
-                    />
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      {isCancelled && (
+                        <Chip
+                          label="Cancelled"
+                          color="error"
+                          size="small"
+                          sx={{ fontWeight: 600, fontSize: '0.75rem' }}
+                        />
+                      )}
+                      <Chip
+                        label={duty.commission_received_status || 'Pending'}
+                        color={statusChipColor}
+                        size="small"
+                        sx={{ fontWeight: 600, fontSize: '0.75rem' }}
+                      />
+                    </Stack>
                   </Stack>
                 </Grid>
 
                 <Grid item xs={12}>
                   <InfoRow label="Pickup Address" value={duty.pickup_location} />
                   <InfoRow label="Drop Address" value={duty.drop_location} />
+                  {(isRoundTrip || duty.stop_point) && (
+                    <InfoRow label="Stop Point" value={duty.stop_point} />
+                  )}
                 </Grid>
 
                 <Grid item xs={12} sm={6}>
                   <InfoRow label="Trip Type" value={duty.trip_type} highlight />
                 </Grid>
+                {(isRoundTrip || duty.return_date) && (
+                  <Grid item xs={12} sm={6}>
+                    <InfoRow label="Return Date" value={formatDateOnly(duty.return_date)} highlight />
+                  </Grid>
+                )}
                 <Grid item xs={12} sm={6}>
                   <InfoRow
                     label="Vehicle Type"

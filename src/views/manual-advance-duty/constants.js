@@ -36,11 +36,13 @@ export const EMPTY_FORM_VALUES = {
   trip_type: '',
   booking_date: '',
   pickup_time: '',
+  return_date: '',
   customer_name: '',
   customer_nos: '',
   customer_whatsapp_nos: '',
   pickup_location: '',
   drop_location: '',
+  stop_point: '',
   vehicle_type: '',
   booking_amount: '',
   advance_received: '',
@@ -220,6 +222,19 @@ export const formatTimeDisplay = (val) => {
   }
 
   return str;
+};
+
+export const isDutyCancelled = (duty) => {
+  if (!duty) return false;
+
+  const status = String(duty.status || '').trim().toLowerCase();
+
+  return (
+    Number(duty.is_cancelled) === 1 ||
+    Boolean(duty.cancelled_at) ||
+    status === 'cancelled' ||
+    status === 'canceled'
+  );
 };
 
 export const getCommissionStatusColor = (status) => {

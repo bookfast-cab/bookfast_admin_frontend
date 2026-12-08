@@ -35,6 +35,7 @@ export const getAllMenuItems = (notificationCount = 0) => [
   { privilege: ['global-search'], title: 'Global Search', icon: MapSearch, path: '/global-search', roles: ['admin', 'staff'] },
   { privilege: ['call-tracking'], title: 'Call Tracking', icon: PhoneAndroid, path: '/call-tracking', roles: ['admin', 'staff'] },
   { privilege: ['website-pageviews'], title: 'Website tracking', icon: Web, path: '/website-pageviews', roles: ['admin', 'staff'] },
+  { privilege: ['manual-advance-duty'], title: 'Manual Advance Duty', icon: FileDocumentEdit, path: '/manual-advance-duty', roles: ['admin', 'staff'] },
 
   { privilege: ['customers', 'promo-coupon', 'customer-referrals'], sectionTitle: 'Customers Management', icon: AccountGroup, roles: ['admin', 'staff'] },
   { privilege: ['customers'], title: 'Customers', icon: AccountGroup, path: '/customers', roles: ['admin', 'staff'] },
@@ -58,9 +59,6 @@ export const getAllMenuItems = (notificationCount = 0) => [
   { privilege: ['trips', 'manual-trips'], sectionTitle: 'Trips Management', icon: MapSearch, roles: ['admin', 'staff'] },
   { privilege: ['trips'], title: 'Trips', icon: MapSearch, path: '/trips', roles: ['admin', 'staff'] },
   { privilege: ['manual-trips'], title: 'Manual Trips', icon: FilePlus, path: '/admin-trips', roles: ['admin', 'staff'] },
-
-  { privilege: ['manual-advance-duty'], sectionTitle: 'Manual Advance Duty', icon: ClipboardList, roles: ['admin', 'staff'] },
-  { privilege: ['manual-advance-duty'], title: 'Manual Advance Duty', icon: FileDocumentEdit, path: '/manual-advance-duty', roles: ['admin', 'staff'] },
 
   { privilege: ['driver-chat'], sectionTitle: 'Chat', icon: MessageText, roles: ['admin', 'staff'] },
   { privilege: ['driver-chat'], title: 'Driver Chat', icon: MessageText, path: '/chat-driver', roles: ['admin', 'staff'] },

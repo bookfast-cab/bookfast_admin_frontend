@@ -24,6 +24,7 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import TodayIcon from '@mui/icons-material/Today';
 import HistoryIcon from '@mui/icons-material/History';
+import GroupIcon from '@mui/icons-material/Group';
 import ClearIcon from '@mui/icons-material/Clear';
 import SearchIcon from '@mui/icons-material/Search';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
@@ -45,6 +46,28 @@ const DEVICE_TYPE_OPTIONS = [
 const DEFAULT_SORT_COLUMN = 'visited_at';
 const DEFAULT_SORT_DIRECTION = 'DESC';
 
+const EMPTY_UNIQUE_STATS = {
+  total: null,
+  today: null,
+  yesterday: null
+};
+
+const pickNumericStat = (candidates) => {
+  for (let i = 0; i < candidates.length; i += 1) {
+    const val = candidates[i];
+
+    if (val !== undefined && val !== null && val !== '') {
+      const parsed = Number(val);
+
+      if (Number.isFinite(parsed)) {
+        return parsed;
+      }
+    }
+  }
+
+  return null;
+};
+
 const getISTDateString = (daysOffset = 0) => {
   const target = new Date(Date.now() + daysOffset * 24 * 60 * 60 * 1000);
 
@@ -54,6 +77,83 @@ const getISTDateString = (daysOffset = 0) => {
     month: '2-digit',
     day: '2-digit'
   }).format(target);
+};
+
+const toISTDateKey = (dateValue) => {
+  if (!dateValue) return '';
+
+  const parsed = new Date(dateValue);
+
+  if (Number.isNaN(parsed.getTime())) return '';
+
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(parsed);
+};
+
+const extractUniqueVisitorStats = (result, rows, totalRecords, hasActiveFilters) => {
+  const uv = result?.uniqueVisitors || result?.uniqueStats || {};
+  const byVisitor = uv?.byVisitorId || uv?.visitorId || uv?.visitor_id || uv || {};
+
+  const visitorStats = {
+    total: pickNumericStat([
+      byVisitor.total,
+      result?.totalUniqueVisitors,
+      result?.uniqueVisitorsTotal,
+      result?.uniqueVisitorCount,
+      result?.total_unique_visitors
+    ]),
+    today: pickNumericStat([
+      byVisitor.today,
+      result?.todayUniqueVisitors,
+      result?.uniqueVisitorsToday,
+      result?.today_unique_visitors
+    ]),
+    yesterday: pickNumericStat([
+      byVisitor.yesterday,
+      result?.yesterdayUniqueVisitors,
+      result?.uniqueVisitorsYesterday,
+      result?.yesterday_unique_visitors
+    ])
+  };
+
+  const hasAllBackendVisitor =
+    visitorStats.total !== null && visitorStats.today !== null && visitorStats.yesterday !== null;
+
+  if (hasAllBackendVisitor) {
+    return visitorStats;
+  }
+
+  if (!hasActiveFilters && rows.length >= totalRecords) {
+    const todayKey = getISTDateString(0);
+    const yesterdayKey = getISTDateString(-1);
+    const totalSet = new Set();
+    const todaySet = new Set();
+    const yesterdaySet = new Set();
+
+    rows.forEach((row) => {
+      const vid = row?.visitor_id ? String(row.visitor_id).trim() : '';
+
+      if (!vid) return;
+
+      const dateKey = toISTDateKey(row?.visited_at);
+
+      totalSet.add(vid);
+      if (dateKey === todayKey) todaySet.add(vid);
+      if (dateKey === yesterdayKey) yesterdaySet.add(vid);
+    });
+
+    return {
+      total: visitorStats.total ?? totalSet.size,
+      today: visitorStats.today ?? todaySet.size,
+      yesterday: visitorStats.yesterday ?? yesterdaySet.size
+    };
+  }
+
+  return visitorStats;
 };
 
 const formatISTDateTime = (dateValue) => {
@@ -148,6 +248,7 @@ const WebsitePageviewsPage = () => {
   const [totalRecords, setTotalRecords] = useState(0);
   const [todayCount, setTodayCount] = useState(0);
   const [yesterdayCount, setYesterdayCount] = useState(0);
+  const [uniqueStats, setUniqueStats] = useState(EMPTY_UNIQUE_STATS);
   const [currentPage, setCurrentPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
 
@@ -211,11 +312,17 @@ const WebsitePageviewsPage = () => {
       if (currentRequestId !== requestIdRef.current) return;
 
       const rows = Array.isArray(result?.data) ? result.data : [];
+      const nextTotal = Number(result?.totalRecords ?? result?.total ?? rows.length) || 0;
+
+      const nextHasActiveFilters = Boolean(
+        debouncedSearch.trim() || deviceType !== 'all' || startDate || endDate
+      );
 
       setData(rows);
-      setTotalRecords(Number(result?.totalRecords ?? result?.total ?? rows.length) || 0);
+      setTotalRecords(nextTotal);
       setTodayCount(Number(result?.todayCount ?? 0) || 0);
       setYesterdayCount(Number(result?.yesterdayCount ?? 0) || 0);
+      setUniqueStats(extractUniqueVisitorStats(result, rows, nextTotal, nextHasActiveFilters));
     } catch (err) {
       if (currentRequestId !== requestIdRef.current) return;
 
@@ -459,6 +566,55 @@ const WebsitePageviewsPage = () => {
           </Box>
         </Card>
       </Grid>
+
+      {[
+        {
+          key: 'total',
+          label: 'TOTAL UNIQUE VISITORS',
+          icon: <GroupIcon />,
+          avatarBg: '#ede7f6',
+          avatarColor: '#5e35b1',
+          valueColor: 'text.primary'
+        },
+        {
+          key: 'today',
+          label: 'TODAY UNIQUE VISITORS',
+          icon: <TodayIcon />,
+          avatarBg: '#e0f2f1',
+          avatarColor: '#00695c',
+          valueColor: '#00695c'
+        },
+        {
+          key: 'yesterday',
+          label: 'YESTERDAY UNIQUE VISITORS',
+          icon: <HistoryIcon />,
+          avatarBg: '#fce4ec',
+          avatarColor: '#ad1457',
+          valueColor: '#ad1457'
+        }
+      ].map((card) => {
+        const value = uniqueStats?.[card.key];
+
+        return (
+          <Grid item xs={12} sm={6} md={4} key={card.key}>
+            <Card sx={{ borderRadius: 2, boxShadow: 1, p: 2 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                <Avatar sx={{ bgcolor: card.avatarBg, color: card.avatarColor, width: 48, height: 48 }}>
+                  {card.icon}
+                </Avatar>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
+                    {card.label}
+                  </Typography>
+                  <Typography variant="h5" sx={{ fontWeight: 700, color: card.valueColor }}>
+                    {value !== null && value !== undefined ? value : '-'}
+                  </Typography>
+                </Box>
+              </Box>
+            </Card>
+          </Grid>
+        );
+      })}
 
       <Grid item xs={12}>
         <Card sx={{ borderRadius: 2, boxShadow: 1, overflow: 'hidden' }}>
