@@ -26,11 +26,13 @@ import {
   BRAND_COLORS,
   GOOGLE_MAPS_API_KEY,
   GOOGLE_MAPS_LIBRARIES,
+  TRIP_TYPE_OPTIONS,
   COMMISSION_STATUS_OPTIONS,
   EMPTY_FORM_VALUES,
   sanitizeDigits,
   sanitizeDecimal,
   normalizeTimeForInput,
+  toISTDateInputString,
   detectDutyAddBy,
   getLoggedInStaffDefaults
 } from './constants';
@@ -104,6 +106,8 @@ const buildInitialFormState = (initialData, vehicleCategories = []) => {
         mapped[key] = resolveVehicleCategoryValue(strVal, vehicleCategories);
       } else if (key === 'commission_received_status') {
         mapped[key] = normalizeCommissionStatus(strVal);
+      } else if (key === 'booking_date' || key === 'receiving_date' || key === 'commission_date') {
+        mapped[key] = toISTDateInputString(strVal);
       } else if (key === 'pickup_time') {
         mapped[key] = normalizeTimeForInput(strVal);
       } else {
@@ -137,11 +141,21 @@ const SectionCard = ({ title,  children }) => (
   </Paper>
 );
 
+const combineBookingDateTime = (bookingDate, pickupTime) => {
+  if (!bookingDate) return '';
+
+  const datePart = toISTDateInputString(bookingDate);
+  const timePart = normalizeTimeForInput(pickupTime) || '00:00';
+
+  return datePart ? `${datePart}T${timePart}` : '';
+};
+
 const ManualAdvanceDutyFormDialog = ({
   open,
   onClose,
   onSubmit,
   initialData = null,
+  mode,
   vehicleCategories = [],
   submitting = false
 }) => {
@@ -159,6 +173,9 @@ const ManualAdvanceDutyFormDialog = ({
     isGoogleMapsLoaded || (typeof window !== 'undefined' && Boolean(window.google?.maps?.places));
 
   const isEdit = Boolean(initialData?.id);
+  const effectiveMode = mode || (isEdit ? 'edit' : 'add');
+  const showBookingSections = effectiveMode === 'add' || effectiveMode === 'edit';
+  const showDriverSections = effectiveMode === 'driver' || effectiveMode === 'edit';
 
   // Automatic Staff & Device Audit values (read-only / server-captured)
   const autoAuditInfo = useMemo(() => {
@@ -226,6 +243,28 @@ const ManualAdvanceDutyFormDialog = ({
     handleFieldChange(name, value);
   };
 
+  const handleBookingDateTimeChange = (e) => {
+    const rawVal = e.target.value;
+
+    if (!rawVal) {
+      setFormData((prev) => ({
+        ...prev,
+        booking_date: '',
+        pickup_time: ''
+      }));
+
+      return;
+    }
+
+    const [datePart = '', timePart = ''] = String(rawVal).split('T');
+
+    setFormData((prev) => ({
+      ...prev,
+      booking_date: datePart,
+      pickup_time: timePart.slice(0, 5)
+    }));
+  };
+
   const handleNumericKeyDown = (allowDecimal) => (e) => {
     if (e.ctrlKey || e.metaKey || ALLOWED_NAV_KEYS.has(e.key)) {
       return;
@@ -260,10 +299,6 @@ const ManualAdvanceDutyFormDialog = ({
     const payload = { ...formData };
 
     if (!isEdit) {
-      if (!payload.create_date) {
-        delete payload.create_date;
-      }
-
       // Automatic Staff & Device Audit Details on create (IP auto-captured by backend)
       const staffDefaults = getLoggedInStaffDefaults();
 
@@ -349,9 +384,26 @@ const ManualAdvanceDutyFormDialog = ({
     );
   };
 
+  const hasCurrentTripTypeOption =
+    !formData.trip_type || TRIP_TYPE_OPTIONS.includes(formData.trip_type);
+
   const hasCurrentCommissionOption =
     !formData.commission_received_status ||
     COMMISSION_STATUS_OPTIONS.includes(formData.commission_received_status);
+
+  const dialogTitleText =
+    effectiveMode === 'driver'
+      ? `Driver & Commission Details (#${initialData?.id || ''})`
+      : isEdit
+        ? `Edit Manual Advance Duty (#${initialData.id})`
+        : 'Add Manual Advance Duty';
+
+  const submitButtonLabel =
+    effectiveMode === 'driver'
+      ? 'Save Driver Details'
+      : isEdit
+        ? 'Update Duty'
+        : 'Submit';
 
   return (
     <Dialog
@@ -373,7 +425,7 @@ const ManualAdvanceDutyFormDialog = ({
           pb: 1.5
         }}
       >
-        <span>{isEdit ? `Edit Manual Advance Duty (#${initialData.id})` : 'Add Manual Advance Duty'}</span>
+        <span>{dialogTitleText}</span>
         <IconButton
           size="small"
           onClick={onClose}
@@ -396,346 +448,356 @@ const ManualAdvanceDutyFormDialog = ({
             backgroundColor: BRAND_COLORS.background
           }}
         >
-          {/* 1. Booking & Customer Details */}
-          <SectionCard
-            title="1. Booking & Customer Details"
-          >
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                label="BOOKING ID"
-                name="booking_id"
-                value={formData.booking_id}
-                onChange={handleInputChange}
-                placeholder="e.g. BF-ADV-1024"
-              />
-            </Grid>
+          {showBookingSections && (
+            <>
+              {/* 1. Booking & Customer Details */}
+              <SectionCard
+                title="1. Booking & Customer Details"
+              >
+                <Grid item xs={12} sm={6} md={6}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel id="trip-type-label">TRIP TYPE</InputLabel>
+                    <Select
+                      labelId="trip-type-label"
+                      name="trip_type"
+                      value={formData.trip_type || ''}
+                      label="TRIP TYPE"
+                      onChange={handleInputChange}
+                    >
+                      <MenuItem value="">
+                        <em>Select Trip Type</em>
+                      </MenuItem>
+                      {!hasCurrentTripTypeOption && (
+                        <MenuItem value={formData.trip_type}>{formData.trip_type}</MenuItem>
+                      )}
+                      {TRIP_TYPE_OPTIONS.map((opt) => (
+                        <MenuItem key={opt} value={opt}>
+                          {opt}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
 
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                type="date"
-                label="CREATE DATE"
-                name="create_date"
-                value={formData.create_date}
-                onChange={handleInputChange}
-                InputLabelProps={{ shrink: true }}
-                helperText={!isEdit ? 'Optional (defaults to today IST)' : ''}
-              />
-            </Grid>
+                <Grid item xs={12} sm={6} md={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="datetime-local"
+                    label="BOOKING DATE & TIME"
+                    name="booking_datetime"
+                    value={combineBookingDateTime(formData.booking_date, formData.pickup_time)}
+                    onChange={handleBookingDateTimeChange}
+                    InputLabelProps={{ shrink: true }}
+                  />
+                </Grid>
 
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                label="TRIP TYPE"
-                name="trip_type"
-                value={formData.trip_type}
-                onChange={handleInputChange}
-                placeholder="e.g. One Way, Round Trip"
-              />
-            </Grid>
+                <Grid item xs={12} sm={6} md={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="CUSTOMER NAME"
+                    name="customer_name"
+                    value={formData.customer_name}
+                    onChange={handleInputChange}
+                    placeholder="Full name"
+                  />
+                </Grid>
 
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                type="date"
-                label="BOOKING DATE"
-                name="booking_date"
-                value={formData.booking_date}
-                onChange={handleInputChange}
-                InputLabelProps={{ shrink: true }}
-              />
-            </Grid>
+                <Grid item xs={12} sm={6} md={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="tel"
+                    label="CUSTOMER NOS"
+                    name="customer_nos"
+                    value={formData.customer_nos}
+                    onChange={handleInputChange}
+                    onKeyDown={handleNumericKeyDown(false)}
+                    inputProps={{ inputMode: 'numeric', pattern: '[0-9]*' }}
+                    placeholder="Digits only"
+                  />
+                </Grid>
 
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                type="time"
-                label="TIME"
-                name="pickup_time"
-                value={formData.pickup_time}
-                onChange={handleInputChange}
-                InputLabelProps={{ shrink: true }}
-              />
-            </Grid>
+                <Grid item xs={12} sm={6} md={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="tel"
+                    label="CUSTOMER WHATSAPP NOS"
+                    name="customer_whatsapp_nos"
+                    value={formData.customer_whatsapp_nos}
+                    onChange={handleInputChange}
+                    onKeyDown={handleNumericKeyDown(false)}
+                    inputProps={{ inputMode: 'numeric', pattern: '[0-9]*' }}
+                    placeholder="Digits only"
+                  />
+                </Grid>
 
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                label="CUSTOMER NAME"
-                name="customer_name"
-                value={formData.customer_name}
-                onChange={handleInputChange}
-                placeholder="Full name"
-              />
-            </Grid>
-
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                type="tel"
-                label="CUSTOMER NOS"
-                name="customer_nos"
-                value={formData.customer_nos}
-                onChange={handleInputChange}
-                onKeyDown={handleNumericKeyDown(false)}
-                inputProps={{ inputMode: 'numeric', pattern: '[0-9]*' }}
-                placeholder="Digits only"
-              />
-            </Grid>
-
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                type="tel"
-                label="CUSTOMER WHATSAPP NOS"
-                name="customer_whatsapp_nos"
-                value={formData.customer_whatsapp_nos}
-                onChange={handleInputChange}
-                onKeyDown={handleNumericKeyDown(false)}
-                inputProps={{ inputMode: 'numeric', pattern: '[0-9]*' }}
-                placeholder="Digits only"
-              />
-            </Grid>
-
-            <Grid item xs={12} md={4}>
-              {renderLocationInput(
-                'pickup_location',
-                'PICKUP LOCATION',
-                'Search pickup on Google Maps',
-                pickupAutocompleteRef
-              )}
-            </Grid>
-
-            <Grid item xs={12} md={4}>
-              {renderLocationInput(
-                'drop_location',
-                'DROP LOCATION',
-                'Search drop on Google Maps',
-                dropAutocompleteRef
-              )}
-            </Grid>
-
-            <Grid item xs={12} md={4}>
-              {renderVehicleSelect('vehicle_type', 'VEHICLE TYPE ', 'booked-vehicle-type-label')}
-            </Grid>
-          </SectionCard>
-
-          {/* 2. Payment & Advance Details */}
-          <SectionCard
-            title="2. Payment & Advance Details"
-          >
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                type="text"
-                label="BOOKING AMOUNT"
-                name="booking_amount"
-                value={formData.booking_amount}
-                onChange={handleInputChange}
-                onKeyDown={handleNumericKeyDown(true)}
-                inputProps={{ inputMode: 'decimal' }}
-                placeholder="0.00"
-              />
-            </Grid>
-
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                type="text"
-                label="ADVANCE RECEIVED"
-                name="advance_received"
-                value={formData.advance_received}
-                onChange={handleInputChange}
-                onKeyDown={handleNumericKeyDown(true)}
-                inputProps={{ inputMode: 'decimal' }}
-                placeholder="0.00"
-              />
-            </Grid>
-
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                label="RECEIVER BANK"
-                name="receiver_bank"
-                value={formData.receiver_bank}
-                onChange={handleInputChange}
-                placeholder="Bank / UPI account"
-              />
-            </Grid>
-
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                type="date"
-                label="RECEIVING DATE"
-                name="receiving_date"
-                value={formData.receiving_date}
-                onChange={handleInputChange}
-                InputLabelProps={{ shrink: true }}
-              />
-            </Grid>
-          </SectionCard>
-
-          {/* 3. Driver & Agent Details */}
-          <SectionCard
-            title="3. Driver & Agent Details"
-          >
-            <Grid item xs={12} sm={6} md={4}>
-              <TextField
-                fullWidth
-                size="small"
-                label="DRIVER NAME"
-                name="driver_name"
-                value={formData.driver_name}
-                onChange={handleInputChange}
-                placeholder="Driver full name"
-              />
-            </Grid>
-
-            <Grid item xs={12} sm={6} md={4}>
-              <TextField
-                fullWidth
-                size="small"
-                type="tel"
-                label="DRIVER NUMBER"
-                name="driver_number"
-                value={formData.driver_number}
-                onChange={handleInputChange}
-                onKeyDown={handleNumericKeyDown(false)}
-                inputProps={{ inputMode: 'numeric', pattern: '[0-9]*' }}
-                placeholder="Digits only"
-              />
-            </Grid>
-
-            <Grid item xs={12} sm={6} md={4}>
-              {renderVehicleSelect(
-                'driver_vehicle_type',
-                'VEHICLE TYPE (Driver/Assigned)',
-                'driver-vehicle-type-label'
-              )}
-            </Grid>
-
-            <Grid item xs={12} sm={6} md={4}>
-              <TextField
-                fullWidth
-                size="small"
-                label="VEHICLE NOS"
-                name="vehicle_nos"
-                value={formData.vehicle_nos}
-                onChange={handleInputChange}
-                placeholder="e.g. PB02AB1234"
-              />
-            </Grid>
-
-            <Grid item xs={12} sm={6} md={4}>
-              <TextField
-                fullWidth
-                size="small"
-                type="tel"
-                label="AGENT NUMBER"
-                name="agent_number"
-                value={formData.agent_number}
-                onChange={handleInputChange}
-                onKeyDown={handleNumericKeyDown(false)}
-                inputProps={{ inputMode: 'numeric', pattern: '[0-9]*' }}
-                placeholder="Digits only"
-              />
-            </Grid>
-
-            <Grid item xs={12} sm={6} md={4}>
-              <TextField
-                fullWidth
-                size="small"
-                label="BY APP"
-                name="by_app"
-                value={formData.by_app}
-                onChange={handleInputChange}
-                placeholder="e.g. BookFast, WhatsApp"
-              />
-            </Grid>
-          </SectionCard>
-
-          {/* 4. Commission Details */}
-          <SectionCard
-            title="4. Commission Details"
-          >
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                type="text"
-                label="COMMISSION AMT"
-                name="commission_amount"
-                value={formData.commission_amount}
-                onChange={handleInputChange}
-                onKeyDown={handleNumericKeyDown(true)}
-                inputProps={{ inputMode: 'decimal' }}
-                placeholder="0.00"
-              />
-            </Grid>
-
-            <Grid item xs={12} sm={6} md={3}>
-              <FormControl fullWidth size="small">
-                <InputLabel id="commission-received-status-label">COMMISSION RECEIVED</InputLabel>
-                <Select
-                  labelId="commission-received-status-label"
-                  name="commission_received_status"
-                  value={formData.commission_received_status || 'No'}
-                  label="COMMISSION RECEIVED"
-                  onChange={handleInputChange}
-                >
-                  {!hasCurrentCommissionOption && (
-                    <MenuItem value={formData.commission_received_status}>
-                      {formData.commission_received_status}
-                    </MenuItem>
+                <Grid item xs={12} md={4}>
+                  {renderLocationInput(
+                    'pickup_location',
+                    'PICKUP LOCATION',
+                    'Search pickup on Google Maps',
+                    pickupAutocompleteRef
                   )}
-                  {COMMISSION_STATUS_OPTIONS.map((opt) => (
-                    <MenuItem key={opt} value={opt}>
-                      {opt}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Grid>
+                </Grid>
 
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                label="COMMISSION RECEIVED ACCOUNT"
-                name="commission_received_account"
-                value={formData.commission_received_account}
-                onChange={handleInputChange}
-                placeholder="Account / UPI"
-              />
-            </Grid>
+                <Grid item xs={12} md={4}>
+                  {renderLocationInput(
+                    'drop_location',
+                    'DROP LOCATION',
+                    'Search drop on Google Maps',
+                    dropAutocompleteRef
+                  )}
+                </Grid>
 
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                type="date"
-                label="DATE (Commission Date)"
-                name="commission_date"
-                value={formData.commission_date}
-                onChange={handleInputChange}
-                InputLabelProps={{ shrink: true }}
-              />
-            </Grid>
-          </SectionCard>
+                <Grid item xs={12} md={4}>
+                  {renderVehicleSelect('vehicle_type', 'VEHICLE TYPE ', 'booked-vehicle-type-label')}
+                </Grid>
+              </SectionCard>
+
+              {/* 2. Payment & Advance Details */}
+              <SectionCard
+                title="2. Payment & Advance Details"
+              >
+                <Grid item xs={12} sm={6} md={3}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="text"
+                    label="BOOKING AMOUNT"
+                    name="booking_amount"
+                    value={formData.booking_amount}
+                    onChange={handleInputChange}
+                    onKeyDown={handleNumericKeyDown(true)}
+                    inputProps={{ inputMode: 'decimal' }}
+                    placeholder="0.00"
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6} md={3}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="text"
+                    label="ADVANCE RECEIVED"
+                    name="advance_received"
+                    value={formData.advance_received}
+                    onChange={handleInputChange}
+                    onKeyDown={handleNumericKeyDown(true)}
+                    inputProps={{ inputMode: 'decimal' }}
+                    placeholder="0.00"
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6} md={3}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="RECEIVER BANK"
+                    name="receiver_bank"
+                    value={formData.receiver_bank}
+                    onChange={handleInputChange}
+                    placeholder="Bank / UPI account"
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6} md={3}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="date"
+                    label="RECEIVING DATE"
+                    name="receiving_date"
+                    value={formData.receiving_date}
+                    onChange={handleInputChange}
+                    InputLabelProps={{ shrink: true }}
+                  />
+                </Grid>
+
+                <Grid item xs={12}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    multiline
+                    minRows={2}
+                    label="REMARK"
+                    name="remark"
+                    value={formData.remark}
+                    onChange={handleInputChange}
+                    placeholder="Enter booking / payment remark"
+                  />
+                </Grid>
+              </SectionCard>
+            </>
+          )}
+
+          {showDriverSections && (
+            <>
+              {/* 3. Driver & Agent Details */}
+              <SectionCard
+                title="3. Driver & Agent Details"
+              >
+                <Grid item xs={12} sm={6} md={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="DRIVER NAME"
+                    name="driver_name"
+                    value={formData.driver_name}
+                    onChange={handleInputChange}
+                    placeholder="Driver full name"
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6} md={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="tel"
+                    label="DRIVER NUMBER"
+                    name="driver_number"
+                    value={formData.driver_number}
+                    onChange={handleInputChange}
+                    onKeyDown={handleNumericKeyDown(false)}
+                    inputProps={{ inputMode: 'numeric', pattern: '[0-9]*' }}
+                    placeholder="Digits only"
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6} md={4}>
+                  {renderVehicleSelect(
+                    'driver_vehicle_type',
+                    'VEHICLE TYPE (Driver/Assigned)',
+                    'driver-vehicle-type-label'
+                  )}
+                </Grid>
+
+                <Grid item xs={12} sm={6} md={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="VEHICLE NOS"
+                    name="vehicle_nos"
+                    value={formData.vehicle_nos}
+                    onChange={handleInputChange}
+                    placeholder="e.g. PB02AB1234"
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6} md={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="tel"
+                    label="AGENT NUMBER"
+                    name="agent_number"
+                    value={formData.agent_number}
+                    onChange={handleInputChange}
+                    onKeyDown={handleNumericKeyDown(false)}
+                    inputProps={{ inputMode: 'numeric', pattern: '[0-9]*' }}
+                    placeholder="Digits only"
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6} md={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="BY APP"
+                    name="by_app"
+                    value={formData.by_app}
+                    onChange={handleInputChange}
+                    placeholder="e.g. BookFast, WhatsApp"
+                  />
+                </Grid>
+              </SectionCard>
+
+              {/* 4. Commission Details */}
+              <SectionCard
+                title="4. Commission Details"
+              >
+                <Grid item xs={12} sm={6} md={3}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="text"
+                    label="COMMISSION AMT"
+                    name="commission_amount"
+                    value={formData.commission_amount}
+                    onChange={handleInputChange}
+                    onKeyDown={handleNumericKeyDown(true)}
+                    inputProps={{ inputMode: 'decimal' }}
+                    placeholder="0.00"
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6} md={3}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel id="commission-received-status-label">COMMISSION RECEIVED</InputLabel>
+                    <Select
+                      labelId="commission-received-status-label"
+                      name="commission_received_status"
+                      value={formData.commission_received_status || 'No'}
+                      label="COMMISSION RECEIVED"
+                      onChange={handleInputChange}
+                    >
+                      {!hasCurrentCommissionOption && (
+                        <MenuItem value={formData.commission_received_status}>
+                          {formData.commission_received_status}
+                        </MenuItem>
+                      )}
+                      {COMMISSION_STATUS_OPTIONS.map((opt) => (
+                        <MenuItem key={opt} value={opt}>
+                          {opt}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+
+                <Grid item xs={12} sm={6} md={3}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="COMMISSION RECEIVED ACCOUNT"
+                    name="commission_received_account"
+                    value={formData.commission_received_account}
+                    onChange={handleInputChange}
+                    placeholder="Account / UPI"
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6} md={3}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="date"
+                    label="DATE (Commission Date)"
+                    name="commission_date"
+                    value={formData.commission_date}
+                    onChange={handleInputChange}
+                    InputLabelProps={{ shrink: true }}
+                  />
+                </Grid>
+
+                <Grid item xs={12}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    multiline
+                    minRows={2}
+                    label="DRIVER / COMMISSION REMARK"
+                    name="driver_remark"
+                    value={formData.driver_remark}
+                    onChange={handleInputChange}
+                    placeholder="Enter driver / commission remark"
+                  />
+                </Grid>
+              </SectionCard>
+            </>
+          )}
 
         </DialogContent>
 
@@ -746,10 +808,8 @@ const ManualAdvanceDutyFormDialog = ({
           <Button type="submit" variant="contained" color="primary" disabled={submitting}>
             {submitting ? (
               <CircularProgress size={22} color="inherit" />
-            ) : isEdit ? (
-              'Update Duty'
             ) : (
-              'Submit'
+              submitButtonLabel
             )}
           </Button>
         </DialogActions>

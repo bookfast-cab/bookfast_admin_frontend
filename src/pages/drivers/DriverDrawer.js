@@ -1,5 +1,5 @@
 // components/DriverDrawer.js
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Drawer,
   Box,
@@ -25,7 +25,9 @@ import {
   ListItemText,
   ListItemIcon,
   Switch,
-  TextField
+  TextField,
+  CircularProgress,
+  InputAdornment
 } from '@mui/material';
 import axios from 'axios';
 import CloseIcon from '@mui/icons-material/Close';
@@ -44,6 +46,8 @@ import DirectionsCarIcon from '@mui/icons-material/DirectionsCar';
 import VerifiedIcon from '@mui/icons-material/Verified';
 import PendingIcon from '@mui/icons-material/Pending';
 import CancelIcon from '@mui/icons-material/Cancel';
+import SearchIcon from '@mui/icons-material/Search';
+import ClearIcon from '@mui/icons-material/Clear';
 import ToastMessage from 'src/components/ToastMessage';
 import AddMembershipDialog from '../drivers-membership/AddMembershipDialog';
 import { Person, Smartphone } from '@mui/icons-material';
@@ -121,29 +125,134 @@ const DriverDrawer = ({onDriverUpdate, open, onClose, data = {} }) => {
   const [DriversSelfPostData,setDriversSelfPostdata] = useState({});
   const [RealtimeBookingData,setRealtimeBookingData] = useState({});
   const [myPartnerDutyData,setMyPartnerDutyData] = useState({});
-  const [walletHistory,setwalletHistory] = useState([]);
+  const [driverSummary, setDriverSummary] = useState(null);
+  const [walletHistoryByKey, setWalletHistoryByKey] = useState({});
   const [walletView, setWalletView] = useState('wallet'); // 'wallet' or 'earning'
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletSearchInput, setWalletSearchInput] = useState('');
+  const [walletSearchQuery, setWalletSearchQuery] = useState('');
+
+  const walletRequestRef = useRef(0);
+  const driverSummaryRequestRef = useRef(0);
 
   const handleTabChange = (event, newValue) => {
     setTabValue(newValue);
   };
 
+  useEffect(() => {
+    setDriverSummary(null);
+    setWalletSearchInput('');
+    setWalletSearchQuery('');
+  }, [data?.id]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setWalletSearchQuery(walletSearchInput.trim());
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [walletSearchInput]);
+
+  const fetchDriverSummary = useCallback(async (driverId) => {
+    if (!driverId || !token) return;
+
+    const reqId = ++driverSummaryRequestRef.current;
+
+    try {
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/driver/${driverId}`,
+        {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `${token}`,
+          },
+        }
+      );
+
+      const result = await response.json();
+
+      if (reqId !== driverSummaryRequestRef.current) return;
+
+      if (result?.success && result?.data) {
+        setDriverSummary(result.data);
+      }
+    } catch (err) {
+      if (reqId === driverSummaryRequestRef.current) {
+        console.error('Error fetching driver summary:', err);
+      }
+    }
+  }, [token]);
+
+  const fetchWalletHistory = useCallback(async (driverId, type, searchValue = '') => {
+    if (!driverId || !token) return;
+
+    const reqId = ++walletRequestRef.current;
+    const cacheKey = `${driverId}:${type}`;
+
+    setWalletLoading(true);
+
+    const params = {
+      driverId: String(driverId),
+      type
+    };
+
+    if (searchValue && String(searchValue).trim() !== '') {
+      params.search = String(searchValue).trim();
+    }
+
+    const queryParams = new URLSearchParams(params).toString();
+
+    try {
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/getWalletHistoryByDriver?${queryParams}`,
+        {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `${token}`,
+          },
+        }
+      );
+
+      const result = await response.json();
+
+      if (reqId !== walletRequestRef.current) return;
+
+      const rows = Array.isArray(result?.data) ? result.data : [];
+
+      setWalletHistoryByKey((prev) => ({
+        ...prev,
+        [cacheKey]: rows
+      }));
+    } catch (err) {
+      if (reqId === walletRequestRef.current) {
+        console.error('Error fetching wallet history:', err);
+      }
+    } finally {
+      if (reqId === walletRequestRef.current) {
+        setWalletLoading(false);
+      }
+    }
+  }, [token]);
+
 useEffect(()=>{
   setVehicleData(data?.driverVehicle ?? []);
   if(data?.id){
-    if (data?.id) {
-      if (tabValue === 5) {
-        fetchDriverData('getDriverAdvanceTripLists', setadvanceTripData);
-      } else if (tabValue === 6) {
-        fetchDriverData('getDriverPartnerDutyLists', setDriversSelfPostdata);
-      } else if (tabValue === 7) {
-        fetchDriverData('getDriverRealTimeBookingsLists', setRealtimeBookingData);
-      } else if (tabValue === 3) {
-        fetchDriverData('getWalletHistoryByDriver', setwalletHistory);
-      }
+    if (tabValue === 5) {
+      fetchDriverData('getDriverAdvanceTripLists', setadvanceTripData);
+    } else if (tabValue === 6) {
+      fetchDriverData('getDriverPartnerDutyLists', setDriversSelfPostdata);
+    } else if (tabValue === 7) {
+      fetchDriverData('getDriverRealTimeBookingsLists', setRealtimeBookingData);
+    } else if (tabValue === 8) {
+      fetchDriverData('getMyPartnerDuty', setMyPartnerDutyData);
+    } else if (tabValue === 3) {
+      fetchDriverSummary(data.id);
+      fetchWalletHistory(data.id, walletView, walletSearchQuery);
     }
   }
-},[data,walletView])
+},[data, tabValue, walletView, walletSearchQuery, fetchDriverSummary, fetchWalletHistory])
 
 const [actionDialog, setActionDialog] = useState({ open: false, vehicleId: null, status: '' });
 const [rejectionReason, setRejectionReason] = useState('');
@@ -161,8 +270,7 @@ const fetchDriverData = async (endpoint, setterFunction, page_num = 1, perPage_v
   const queryParams = new URLSearchParams({
     page: page_num,
     perPage: perPage_val,
-    driverId: data.id,
-    type:walletView
+    driverId: data.id
   }).toString();
 
   try {
@@ -622,7 +730,12 @@ const submitVehicleAction = async (id, status, reason) => {
                     label="Wallet"
                     icon={<AccountBalanceWalletIcon />}
                     iconPosition="start"
-                    onClick={() => fetchDriverData('getWalletHistoryByDriver', setwalletHistory)}
+                    onClick={() => {
+                      if (tabValue === 3 && data?.id) {
+                        fetchDriverSummary(data.id);
+                        fetchWalletHistory(data.id, walletView, walletSearchQuery);
+                      }
+                    }}
                     sx={{ color: BRAND_COLORS.textSecondary }}
                   />
 
@@ -1041,7 +1154,11 @@ const submitVehicleAction = async (id, status, reason) => {
               }}
             >
 
-              ₹{parseFloat( (walletView === 'wallet') ? data.wallet : data.commision_earning || 0).toFixed(2)}
+              ₹{Number(
+                (walletView === 'wallet'
+                  ? driverSummary?.wallet ?? data?.wallet
+                  : driverSummary?.commision_earning ?? data?.commision_earning) || 0
+              ).toFixed(2)}
             </Typography>
           </Box>
         </Stack>
@@ -1056,9 +1173,14 @@ const submitVehicleAction = async (id, status, reason) => {
       <Box 
         sx={{ 
           px: 3, 
-          py: 2.5, 
+          py: 2, 
           borderBottom: `1px solid ${BRAND_COLORS.border}`,
           backgroundColor: BRAND_COLORS.background,
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 1.5,
         }}
       >
         <Typography 
@@ -1068,87 +1190,151 @@ const submitVehicleAction = async (id, status, reason) => {
         >
           {walletView === 'wallet' ? 'Recent Wallet Transactions' : 'Recent Earning Transactions'}
         </Typography>
-      </Box>
 
-      {
-        walletHistory?.data && walletHistory?.data?.length > 0 ? (
-          <Box sx={{ maxHeight: 480, overflowY: 'auto' }}>
-            <List sx={{ p: 0 }}>
-              {walletHistory?.data?.map((transaction, index) => (
-                <ListItem
-                  key={transaction.id}
-                  sx={{
-                    px: 3,
-                    py: 2.5,
-                    borderBottom: index !== walletHistory?.data?.slice(0, 10).length - 1 
-                      ? `1px solid ${BRAND_COLORS.border}` 
-                      : 'none',
-                    '&:hover': {
-                      backgroundColor: BRAND_COLORS.background,
-                    },
-                    transition: 'background-color 0.2s',
+        <TextField
+          size="small"
+          placeholder="Search Txn ID..."
+          value={walletSearchInput}
+          onChange={(e) => setWalletSearchInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              setWalletSearchQuery(walletSearchInput.trim());
+            }
+          }}
+          sx={{ minWidth: 180, backgroundColor: '#fff', borderRadius: 1 }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
+              </InputAdornment>
+            ),
+            endAdornment: walletSearchInput ? (
+              <InputAdornment position="end">
+                <IconButton
+                  size="small"
+                  aria-label="Clear transaction search"
+                  onClick={() => {
+                    setWalletSearchInput('');
+                    setWalletSearchQuery('');
                   }}
                 >
-                  <ListItemIcon sx={{ minWidth: 48 }}>
-                    <Box
+                  <ClearIcon sx={{ fontSize: 16 }} />
+                </IconButton>
+              </InputAdornment>
+            ) : null,
+          }}
+        />
+      </Box>
+
+      {(() => {
+        const cacheKey = `${data?.id}:${walletView}`;
+
+        const walletTransactions = Array.isArray(walletHistoryByKey[cacheKey])
+          ? walletHistoryByKey[cacheKey]
+          : [];
+
+        if (walletLoading) {
+          return (
+            <Box display="flex" justifyContent="center" alignItems="center" py={8}>
+              <CircularProgress size={32} />
+            </Box>
+          );
+        }
+
+        if (walletTransactions.length > 0) {
+          return (
+            <Box sx={{ maxHeight: 480, overflowY: 'auto' }}>
+              <List sx={{ p: 0 }}>
+                {walletTransactions.map((transaction, index) => {
+                  const isCredit = transaction.action === 'cr';
+
+                  const formattedDate = transaction.created_at && !Number.isNaN(new Date(transaction.created_at).getTime())
+                    ? new Date(transaction.created_at).toLocaleString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '-';
+
+                  return (
+                    <ListItem
+                      key={transaction.id || index}
                       sx={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: 2,
-                        backgroundColor: transaction.action === 'cr' ? '#dcfce7' : '#fee2e2',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
+                        px: 3,
+                        py: 2.5,
+                        borderBottom: index !== walletTransactions.length - 1
+                          ? `1px solid ${BRAND_COLORS.border}`
+                          : 'none',
+                        '&:hover': {
+                          backgroundColor: BRAND_COLORS.background,
+                        },
+                        transition: 'background-color 0.2s',
                       }}
                     >
-                      <Box
-                        sx={{
-                          fontSize: 15,
-                          fontWeight: 700,
-                          color: transaction.action === 'cr' ? BRAND_COLORS.success : BRAND_COLORS.error,
-                        }}
-                      >
-                        {transaction.action === 'cr' ? '+' : '-'}
+                      <ListItemIcon sx={{ minWidth: 48 }}>
+                        <Box
+                          sx={{
+                            width: 44,
+                            height: 44,
+                            borderRadius: 2,
+                            backgroundColor: isCredit ? '#dcfce7' : '#fee2e2',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Box
+                            sx={{
+                              fontSize: 15,
+                              fontWeight: 700,
+                              color: isCredit ? BRAND_COLORS.success : BRAND_COLORS.error,
+                            }}
+                          >
+                            {isCredit ? '+' : '-'}
+                          </Box>
+                        </Box>
+                      </ListItemIcon>
+
+                      <ListItemText
+                        primary={
+                          <Typography variant="body2" fontWeight={600} color={BRAND_COLORS.textPrimary} sx={{ mb: 0.3 }}>
+                            #{transaction.id} - {transaction.message || '-'}
+                          </Typography>
+                        }
+                        secondary={
+                          <Typography variant="caption" color={BRAND_COLORS.textSecondary} sx={{ fontSize: '0.75rem' }}>
+                            {formattedDate}
+                          </Typography>
+                        }
+                      />
+
+                      <Box textAlign="right" ml={2}>
+                        <Typography
+                          variant="p"
+                          fontWeight={700}
+                          color={isCredit ? BRAND_COLORS.success : BRAND_COLORS.error}
+                          sx={{ mb: 0.3 }}
+                        >
+                          {isCredit ? '+' : '-'} ₹{Number(transaction.amount || 0).toFixed(2)}
+                        </Typography>
+                        <Typography
+                          variant="caption"
+                          sx={{ display: 'block', color: 'text.secondary', mt: -0.2, fontWeight: 500, fontSize: '12px !important' }}
+                        >
+                          Bal: ₹{Number(transaction.closing_balance || 0).toFixed(2)}
+                        </Typography>
                       </Box>
-                    </Box>
-                  </ListItemIcon>
+                    </ListItem>
+                  );
+                })}
+              </List>
+            </Box>
+          );
+        }
 
-                  <ListItemText
-                    primary={
-                      <Typography variant="body2" fontWeight={600} color={BRAND_COLORS.textPrimary} sx={{ mb: 0.3 }}>
-                       #{transaction.id} - {transaction.message || (transaction.action === 'cr' ? 'Money Added' : 'Payment Made')}
-                      </Typography>
-                    }
-                    secondary={
-                      <Typography variant="caption" color={BRAND_COLORS.textSecondary} sx={{ fontSize: '0.75rem' }}>
-                        {new Date(transaction.created_at).toLocaleString('en-IN', {
-                          day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-                        })}
-                      </Typography>
-                    }
-                  />
-
-                  <Box textAlign="right" ml={2}>
-                    <Typography
-                      variant="p"
-                      fontWeight={700}
-                      color={transaction.action === 'cr' ? BRAND_COLORS.success : BRAND_COLORS.error}
-                      sx={{ mb: 0.3 }}
-                    >
-                      {transaction.action === 'cr' ? '+' : '-'} ₹{parseFloat(transaction.amount).toFixed(2)}
-                    </Typography>
-                    <Typography 
-                      variant="caption" 
-                      sx={{ display: 'block', color: 'text.secondary', mt: -0.2, fontWeight: 500, fontSize:'12px !important' }}
-                    >
-                      Bal: ₹{parseFloat(transaction.closing_balance || 0).toFixed(2)}
-                    </Typography>
-                  </Box>
-                </ListItem>
-              ))}
-            </List>
-          </Box>
-        ) : (
+        return (
           <Box display="flex" flexDirection="column" justifyContent="center" alignItems="center" py={8}>
             <Box sx={{ width: 80, height: 80, borderRadius: '50%', backgroundColor: BRAND_COLORS.primaryLight, display: 'flex', alignItems: 'center', justifyContent: 'center', mb: 2 }}>
               <AccountBalanceWalletIcon sx={{ fontSize: 40, color: BRAND_COLORS.primary, opacity: 0.6 }} />
@@ -1157,11 +1343,13 @@ const submitVehicleAction = async (id, status, reason) => {
               No Transactions Yet
             </Typography>
             <Typography variant="body2" color={BRAND_COLORS.textSecondary} textAlign="center" sx={{ maxWidth: 280 }}>
-              All wallet transactions will appear here
+              {walletView === 'wallet'
+                ? 'All wallet transactions will appear here'
+                : 'All earning transactions will appear here'}
             </Typography>
           </Box>
-        )
-      }
+        );
+      })()}
 
     </CardContent>
   </Card>

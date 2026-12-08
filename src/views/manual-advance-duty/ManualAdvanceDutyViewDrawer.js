@@ -17,6 +17,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import DirectionsCarIcon from '@mui/icons-material/DirectionsCar';
 import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
+import BadgeIcon from '@mui/icons-material/Badge';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import { formatDate } from 'src/utils/utils';
@@ -31,7 +32,7 @@ import {
 
 const InfoRow = ({ label, value, highlight = false, onClick }) => (
   <Grid container spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
-    <Grid item xs={5}>
+    <Grid item xs={6}>
       <Typography
         variant="body2"
         fontWeight={600}
@@ -41,7 +42,7 @@ const InfoRow = ({ label, value, highlight = false, onClick }) => (
         {label}:
       </Typography>
     </Grid>
-    <Grid item xs={7}>
+    <Grid item xs={6}>
       <Typography
         variant="body2"
         color={highlight || onClick ? BRAND_COLORS.primary : BRAND_COLORS.textPrimary}
@@ -92,6 +93,7 @@ const ManualAdvanceDutyViewDrawer = ({
   vehicleCategories = [],
   loading = false,
   onEdit,
+  onDriverDetails,
   onDelete,
   onAssign,
   onViewAdvanceDuty,
@@ -164,6 +166,16 @@ const ManualAdvanceDutyViewDrawer = ({
                 sx={{ textTransform: 'none', fontWeight: 600 }}
               >
                 Edit Duty
+              </Button>
+              <Button
+                variant="contained"
+                color="secondary"
+                size="small"
+                startIcon={<BadgeIcon />}
+                onClick={() => onDriverDetails && onDriverDetails(duty)}
+                sx={{ textTransform: 'none', fontWeight: 600 }}
+              >
+                Driver Details
               </Button>
               <Button
                 variant="contained"
@@ -368,6 +380,9 @@ const ManualAdvanceDutyViewDrawer = ({
                 <Grid item xs={12} sm={6}>
                   <InfoRow label="Receiving Date" value={formatDateOnly(duty.receiving_date)} />
                 </Grid>
+                <Grid item xs={12}>
+                  <InfoRow label="Remark" value={duty.remark} />
+                </Grid>
               </Grid>
 
               <Box
@@ -431,6 +446,9 @@ const ManualAdvanceDutyViewDrawer = ({
                 </Grid>
                 <Grid item xs={12} sm={6}>
                   <InfoRow label="Commission Date" value={formatDateOnly(duty.commission_date)} />
+                </Grid>
+                <Grid item xs={12}>
+                  <InfoRow label="Driver / Commission Remark" value={duty.driver_remark} />
                 </Grid>
               </Grid>
             </SectionPaper>

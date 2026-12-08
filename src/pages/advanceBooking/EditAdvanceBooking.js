@@ -287,7 +287,7 @@ const EditAdvanceBooking = () => {
   return (
     <Card>
         <LoadScript
-                googleMapsApiKey="AIzaSyA3GfFqfSjITAXoeaK_kDce__LJa8iCK7M"
+                googleMapsApiKey={process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''}
                 libraries={['places', 'drawing']}
             >
         <CardContent>

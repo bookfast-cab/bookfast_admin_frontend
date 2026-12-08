@@ -1,5 +1,4 @@
-export const GOOGLE_MAPS_API_KEY =
-  process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || 'AIzaSyA3GfFqfSjITAXoeaK_kDce__LJa8iCK7M';
+export const GOOGLE_MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '';
 
 export const GOOGLE_MAPS_LIBRARIES = ['places', 'drawing'];
 
@@ -20,6 +19,8 @@ export const BRAND_COLORS = {
 
 export const BY_APP_OPTIONS = ['BookFast', 'WhatsApp', 'Direct Call', 'Website', 'Agent', 'Other'];
 
+export const TRIP_TYPE_OPTIONS = ['One Way', 'Round Trip', 'Tour'];
+
 export const COMMISSION_STATUS_OPTIONS = ['Yes', 'No'];
 
 export const DUTY_ADD_BY_OPTIONS = ['Desktop', 'Mobile'];
@@ -32,8 +33,6 @@ export const DATE_FIELD_OPTIONS = [
 ];
 
 export const EMPTY_FORM_VALUES = {
-  booking_id: '',
-  create_date: '',
   trip_type: '',
   booking_date: '',
   pickup_time: '',
@@ -47,6 +46,7 @@ export const EMPTY_FORM_VALUES = {
   advance_received: '',
   receiver_bank: '',
   receiving_date: '',
+  remark: '',
   driver_name: '',
   driver_number: '',
   driver_vehicle_type: '',
@@ -56,7 +56,8 @@ export const EMPTY_FORM_VALUES = {
   commission_amount: '',
   commission_received_status: 'No',
   commission_received_account: '',
-  commission_date: ''
+  commission_date: '',
+  driver_remark: ''
 };
 
 export const sanitizeDigits = (value) => {
@@ -129,10 +130,39 @@ export const formatCurrency = (val) => {
   })}`;
 };
 
+export const toISTDateInputString = (val) => {
+  if (!val) return '';
+
+  const raw = String(val).trim();
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return raw;
+  }
+
+  const ddmmyyyyMatch = raw.match(/^(\d{2})[-/](\d{2})[-/](\d{4})(?:\s.*)?$/);
+
+  if (ddmmyyyyMatch) {
+    return `${ddmmyyyyMatch[3]}-${ddmmyyyyMatch[2]}-${ddmmyyyyMatch[1]}`;
+  }
+
+  const d = new Date(raw);
+
+  if (Number.isNaN(d.getTime())) {
+    return raw.slice(0, 10);
+  }
+
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(d);
+};
+
 export const formatDateOnly = (val) => {
   if (!val) return '—';
 
-  const str = String(val).slice(0, 10);
+  const str = toISTDateInputString(val);
   const parts = str.split('-');
 
   if (parts.length === 3) {
