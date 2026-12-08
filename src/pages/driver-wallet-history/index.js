@@ -4,21 +4,36 @@ import Card from '@mui/material/Card';
 import Typography from '@mui/material/Typography';
 import Snackbar from '@mui/material/Snackbar';
 import MuiAlert from '@mui/material/Alert';
-import TableBasic from 'src/views/tables/DriverWalletHistoryTable';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/router';
-import { Button, SvgIcon, TextField ,Switch,FormControlLabel} from '@mui/material'
-import CommonDataTable from 'src/components/CommonDataTable';
+import { Button, SvgIcon, TextField, Switch, FormControlLabel, Box, Tooltip, IconButton, Chip } from '@mui/material';
+import { DataGrid } from '@mui/x-data-grid';
 import { formatDate } from 'src/utils/utils';
 import EditIcon from '@mui/icons-material/Edit';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import DeleteIcon from '@mui/icons-material/Delete';
-import { Tooltip, IconButton, Chip } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 
 // Dynamically import PlusIcon
 const PlusIcon = dynamic(() => import('@heroicons/react/24/solid/PlusIcon'), { ssr: false });
+
+const isEarningWalletRow = (row = {}) =>
+  row.wallet_type === 'earning' ||
+  Number(row.type) === 4 ||
+  (Number(row.type) === 5 && row.action === 'dr');
+
+const getApprovalStatusMeta = (status) => {
+  if (status === 0 || status === '0') {
+    return { label: 'Pending', backgroundColor: '#ff9800' };
+  }
+
+  if (status === 2 || status === '2') {
+    return { label: 'Rejected', backgroundColor: '#f50c0cff' };
+  }
+
+  return { label: 'Approved', backgroundColor: '#4caf50' };
+};
 
 const MUITable = () => {
   const [data, setData] = useState([]);
@@ -30,16 +45,19 @@ const MUITable = () => {
   const [staffOnly, setStaffOnly] = useState(false);
   const [perPage, setPerPage] = useState(10);
   const [token, setToken] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [searchText, setSearchText] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const requestIdRef = useRef(0);
+  const perPageRef = useRef(10);
   const router = useRouter();
 
-    let userdata;
-  if (typeof window !== 'undefined') {
-    userdata = localStorage.getItem('user');
-    userdata = (userdata)?JSON.parse(userdata):null;
-  }
+  let userdata = null;
 
+  if (typeof window !== 'undefined') {
+    const rawUser = localStorage.getItem('user');
+
+    userdata = rawUser ? JSON.parse(rawUser) : null;
+  }
 
   // Retrieve token from localStorage
   useEffect(() => {
@@ -48,12 +66,8 @@ const MUITable = () => {
     }
   }, []);
 
-  useEffect(() => {
-    getDriversWalletHistorys(0, perPage)
-  }, [searchText,staffOnly]);
-
-  const handleSearchClick = (searchdata) => {
-    getDriversWalletHistorys(1, perPage);
+  const handleSearchClick = () => {
+    getDriversWalletHistorys(0, perPage);
   };
 
   const handleCloseSnackbar = () => {
@@ -61,43 +75,73 @@ const MUITable = () => {
     setSuccessMessage('');
   };
 
-  // Fetch App Versions
-  const getDriversWalletHistorys = (page_num, perPage = 10) => {
-    if (!token) return;
+  // Fetch driver wallet histories (0-indexed page)
+  const getDriversWalletHistorys = useCallback(
+    (page_num = 0, pageSize = 10) => {
+      if (!token) return;
 
-    const queryParams = new URLSearchParams({ page: page_num, perPage: perPage, search: searchText,only_staff:staffOnly }).toString();
+      const reqId = ++requestIdRef.current;
 
-    fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/driver-wallet-histories?${queryParams}`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: token,
-      },
-    })
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`Failed to fetch data. Status: ${response.status}`);
+      setIsLoading(true);
+
+      const queryParams = new URLSearchParams({
+        page: String(page_num),
+        perPage: String(pageSize),
+        search: searchText,
+        only_staff: String(staffOnly)
+      }).toString();
+
+      fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/driver-wallet-histories?${queryParams}`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: token
         }
+      })
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error(`Failed to fetch data. Status: ${response.status}`);
+          }
 
-        return response.json();
-      })
-      .then((result) => {
-        let resData = result.data;
+          return response.json();
+        })
+        .then((result) => {
+          if (reqId !== requestIdRef.current) return;
 
-        setData(resData || []);
-        setTotalRecords(result.totalRecords || 0);
-        setTotalPages(result.totalPages || 0);
-        setCurrentPage(result.currentPage || 1);
-        setPerPage(result.perPage || 0);
-      })
-      .catch((error) => {
-        setErrorMessage('Failed to fetch app version data.');
-        console.error(error);
-      })
-      .finally(() => {
-        // setIsLoading(false);
-      });
-  };
+          const parsedCurrentPage = Number(result?.currentPage);
+          const parsedPerPage = Number(result?.perPage);
+          const nextPerPage = Number.isFinite(parsedPerPage) && parsedPerPage > 0 ? parsedPerPage : pageSize;
+
+          perPageRef.current = nextPerPage;
+
+          setData(Array.isArray(result?.data) ? result.data : []);
+          setTotalRecords(Number(result?.totalRecords) || 0);
+          setTotalPages(Number(result?.totalPages) || 0);
+          setCurrentPage(
+            Number.isFinite(parsedCurrentPage) && parsedCurrentPage >= 0 ? parsedCurrentPage : page_num
+          );
+          setPerPage(nextPerPage);
+        })
+        .catch((error) => {
+          if (reqId !== requestIdRef.current) return;
+
+          setErrorMessage('Failed to fetch driver wallet history data.');
+          console.error(error);
+        })
+        .finally(() => {
+          if (reqId === requestIdRef.current) {
+            setIsLoading(false);
+          }
+        });
+    },
+    [token, searchText, staffOnly]
+  );
+
+  useEffect(() => {
+    if (token) {
+      getDriversWalletHistorys(0, perPageRef.current);
+    }
+  }, [token, searchText, staffOnly, getDriversWalletHistorys]);
 
   const handleEdit = (id) => {
     router.push(`/driver-wallet-history/edit?id=${id}`);
@@ -135,12 +179,6 @@ const MUITable = () => {
       });
   }
 
-  useEffect(() => {
-    if (token) {
-      getDriversWalletHistorys(0);
-    }
-  }, [token]);
-
   const columns = [
     {
       field: 'id',
@@ -154,7 +192,7 @@ const MUITable = () => {
       width: 150,
       flex: 1,
       renderCell: (params) => (
-        <span>{params.row.driver?.driverName || 'N/A'}</span>
+        <span>{params.row?.driver?.driverName || '-'}</span>
       )
     },
     {
@@ -163,7 +201,7 @@ const MUITable = () => {
       width: 150,
       flex: 1,
       renderCell: (params) => (
-        <span>{params.row.driver?.phone_number || 'N/A'}</span>
+        <span>{params.row?.driver?.phone_number || '-'}</span>
       )
     },
     {
@@ -171,15 +209,26 @@ const MUITable = () => {
       headerName: 'Message',
       width: 200,
       flex: 1.5,
+      renderCell: (params) => <span>{params.row?.message || '-'}</span>
     },
     {
       field: 'wallet_type',
       headerName: 'Wallet Type',
-      width: 200,
-      flex: 1.5,
-      renderCell: (params) => (
-        <span style={{ fontWeight: 'bold' }}>{(params.row.wallet_type == 'wallet')?'Main Wallet':'Earning Wallet'}</span>
-      )
+      width: 150,
+      flex: 1,
+      renderCell: (params) => {
+        const isEarning = isEarningWalletRow(params.row);
+
+        return (
+          <Chip
+            label={isEarning ? 'Earning' : 'Wallet'}
+            size="small"
+            color={isEarning ? 'info' : 'primary'}
+            variant="outlined"
+            sx={{ fontWeight: 'bold' }}
+          />
+        );
+      }
     },
     {
       field: 'amount',
@@ -187,7 +236,7 @@ const MUITable = () => {
       width: 100,
       flex: 0.8,
       renderCell: (params) => (
-        <span style={{ fontWeight: 'bold' }}>₹{params.row.amount}</span>
+        <span style={{ fontWeight: 'bold' }}>₹{params.row?.amount ?? 0}</span>
       )
     },
 
@@ -198,15 +247,15 @@ const MUITable = () => {
       flex: 0.8,
       renderCell: (params) => (
         <Chip
-          label={params.row.action === 'cr' ? 'Credit' : 'Debit'}
+          label={params.row?.action === 'cr' ? 'Credit' : 'Debit'}
           size="small"
           sx={{
-            backgroundColor: params.row.action === 'cr' ? '#4caf50' : '#ff9800',
+            backgroundColor: params.row?.action === 'cr' ? '#4caf50' : '#ff9800',
             color: 'white',
             fontWeight: 'bold',
             fontSize: '12px',
             '&:hover': {
-              backgroundColor: params.row.action === 'cr' ? '#45a049' : '#e68900',
+              backgroundColor: params.row?.action === 'cr' ? '#45a049' : '#e68900',
             }
           }}
         />
@@ -215,37 +264,38 @@ const MUITable = () => {
     {
       field: 'admin',
       headerName: 'Added By',
-      width: 100,
+      width: 120,
       flex: 0.8,
       renderCell: (params) => (
-        <span style={{ fontWeight: 'bold' }}>{params.row.admin?.name || 'N/A'}</span>
+        <span style={{ fontWeight: 'bold' }}>{params.row?.admin?.name || 'System'}</span>
       )
     },
     {
       field: 'admin_approve_status',
       headerName: 'Status',
-      width: 100,
+      width: 110,
       flex: 0.8,
-      renderCell: (params) => (
-        (params.row.admin_approve_status != null)?
-          <Tooltip title={(params?.row?.admin_approve_status == 2)?params.row.admin_remark:''} arrow>
+      renderCell: (params) => {
+        const statusMeta = getApprovalStatusMeta(params.row?.admin_approve_status);
+
+        return (
+          <Tooltip title={params?.row?.admin_approve_status == 2 ? params.row?.admin_remark || '' : ''} arrow>
             <Chip
-              label={params.row.admin_approve_status == 1 ? 'Approved' : params.row.admin_approve_status == 2 ? 'Rejected' : 'Pending'}
+              label={statusMeta.label}
               size="small"
               sx={{
-                backgroundColor: params.row.admin_approve_status == 1 ? '#4caf50' : params.row.admin_approve_status == 2 ? '#f50c0cff' : '#ff9800',
+                backgroundColor: statusMeta.backgroundColor,
                 color: 'white',
                 fontWeight: 'bold',
                 fontSize: '12px',
                 '&:hover': {
-                  backgroundColor: params.row.admin_approve_status == 1 ? '#45a049' : params.row.admin_approve_status == 2 ? '#f50c0cff' : '#ff9800',
+                  backgroundColor: statusMeta.backgroundColor,
                 }
               }}
             />
           </Tooltip>
-        :
-        <span style={{ fontWeight: 'bold' }}>--</span>
-      )
+        );
+      }
     },
     {
       field: 'created_at',
@@ -253,7 +303,7 @@ const MUITable = () => {
       width: 160,
       flex: 1,
       renderCell: (params) => (
-        <span>{params.row.created_at ? formatDate(params.row.created_at) : 'N/A'}</span>
+        <span>{params.row?.created_at ? formatDate(params.row.created_at) : '-'}</span>
       )
     },
     {
@@ -423,43 +473,49 @@ const MUITable = () => {
           </div>
           </div>
           
-          <div style={{ width: '100%', overflowX: 'auto' }}>
-            <CommonDataTable
-              columns={columns}
-              items={data}
-              onUpdateStatus={(id, newStatus) =>
-                setData((prevData) =>
-                  prevData.map((item) =>
-                    item.id === id ? { ...item, status: newStatus } : item
-                  )
-                )
+          <Box
+            sx={{
+              width: '100%',
+              overflowX: 'auto',
+              '& .MuiDataGrid-root': {
+                border: 'none',
+                minHeight: 420
+              },
+              '& .MuiDataGrid-cell': {
+                borderBottom: '1px solid #f0f0f0'
+              },
+              '& .MuiDataGrid-columnHeaders': {
+                backgroundColor: '#f8f9fa',
+                borderBottom: '2px solid #e0e0e0'
+              },
+              '& .MuiDataGrid-columnHeaderTitle': {
+                fontWeight: 'bold',
+                color: '#1976d2'
+              },
+              '& .MuiDataGrid-row:hover': {
+                backgroundColor: '#f8f9fa'
               }
-              totalRecords={totalRecords}
-              totalPages={totalPages}
-              currentPage={currentPage}
-              rowsPerPage={perPage}
-              onPageChange={getDriversWalletHistorys}
-              sx={{
-                '& .MuiDataGrid-root': {
-                  border: 'none',
-                },
-                '& .MuiDataGrid-cell': {
-                  borderBottom: '1px solid #f0f0f0',
-                },
-                '& .MuiDataGrid-columnHeaders': {
-                  backgroundColor: '#f8f9fa',
-                  borderBottom: '2px solid #e0e0e0',
-                },
-                '& .MuiDataGrid-columnHeaderTitle': {
-                  fontWeight: 'bold',
-                  color: '#1976d2',
-                },
-                '& .MuiDataGrid-row:hover': {
-                  backgroundColor: '#f8f9fa',
-                },
+            }}
+          >
+            <DataGrid
+              rows={data}
+              columns={columns}
+              getRowId={(row) => row.id}
+              rowCount={totalRecords || totalPages * perPage}
+              paginationMode="server"
+              paginationModel={{
+                page: currentPage,
+                pageSize: perPage
               }}
+              onPaginationModelChange={(model) => {
+                getDriversWalletHistorys(model.page, model.pageSize);
+              }}
+              pageSizeOptions={[10, 20, 50, 100]}
+              loading={isLoading}
+              disableColumnMenu
+              disableRowSelectionOnClick
             />
-          </div>
+          </Box>
         </Card>
       </Grid>
 

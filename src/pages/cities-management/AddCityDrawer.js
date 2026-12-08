@@ -134,7 +134,7 @@ const AddCityDrawer = ({ open, onClose, initialData }) => {
     <Drawer anchor="right" open={open} onClose={() => onClose(false)}>
       <Box sx={{ width: 500, p: 3 }}>
         <LoadScript
-          googleMapsApiKey="AIzaSyA3GfFqfSjITAXoeaK_kDce__LJa8iCK7M"
+          googleMapsApiKey={process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''}
           libraries={['places']}
         >
           <CardContent>

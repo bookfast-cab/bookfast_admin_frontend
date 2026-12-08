@@ -118,7 +118,7 @@ const ViewZone = () => {
             </Button>
           </Grid>
         </Grid>
-        <LoadScript googleMapsApiKey="AIzaSyA3GfFqfSjITAXoeaK_kDce__LJa8iCK7M">
+        <LoadScript googleMapsApiKey={process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''}>
           <GoogleMap
             mapContainerStyle={containerStyle}
             center={defaultCenter} // Default center (before fitting bounds)

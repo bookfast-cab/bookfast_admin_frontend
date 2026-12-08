@@ -26,7 +26,8 @@ import {
   Snackbar,
   CircularProgress,
   SvgIcon,
-  Collapse
+  Collapse,
+  Avatar
 } from '@mui/material';
 import MuiAlert from '@mui/material/Alert';
 import PlusIcon from '@heroicons/react/24/solid/PlusIcon';
@@ -38,6 +39,12 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import DirectionsCarIcon from '@mui/icons-material/DirectionsCar';
 import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
+import BadgeIcon from '@mui/icons-material/Badge';
+import TodayIcon from '@mui/icons-material/Today';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import PendingActionsIcon from '@mui/icons-material/PendingActions';
+import ClearIcon from '@mui/icons-material/Clear';
 import ConfirmationDialog from 'src/components/Confirmation';
 import {
   fetchManualAdvanceDuties,
@@ -53,6 +60,7 @@ import {
 import ManualAdvanceDutyFormDialog from 'src/views/manual-advance-duty/ManualAdvanceDutyFormDialog';
 import ManualAdvanceDutyViewDrawer from 'src/views/manual-advance-duty/ManualAdvanceDutyViewDrawer';
 import {
+  TRIP_TYPE_OPTIONS,
   COMMISSION_STATUS_OPTIONS,
   DUTY_ADD_BY_OPTIONS,
   DATE_FIELD_OPTIONS,
@@ -60,18 +68,23 @@ import {
   formatDateOnly,
   formatTimeDisplay,
   getCommissionStatusColor,
-  getVehicleTypeLabel
+  getVehicleTypeLabel,
+  toISTDateInputString
 } from 'src/views/manual-advance-duty/constants';
 
 const TABLE_COLUMNS = [
   { id: 'id', label: 'ID', minWidth: 70, align: 'left' },
   { id: 'booking_id', label: 'Booking ID', minWidth: 115 },
-  { id: 'booking_date', label: 'Booking Date', minWidth: 125 },
+  { id: 'booking_date', label: 'Booking Date', minWidth: 135 },
   { id: 'customer_name', label: 'Customer', minWidth: 150 },
   { id: 'pickup_location', label: 'Pickup', minWidth: 185 },
   { id: 'drop_location', label: 'Drop', minWidth: 185 },
   { id: 'vehicle_type', label: 'Vehicle', minWidth: 120 },
   { id: 'booking_amount', label: 'Booking Amt', minWidth: 120, align: 'right' },
+  { id: 'advance_received', label: 'Advance Amt', minWidth: 120, align: 'right' },
+  { id: 'commission_received_status', label: 'Commission Status', minWidth: 150 },
+  { id: 'assign_advance_duty_id', label: 'Assigned Advance ID', minWidth: 160 },
+  { id: 'remark', label: 'Remark', minWidth: 180 }
 ];
 
 const INITIAL_FILTERS = {
@@ -97,6 +110,27 @@ const actionButtonSx = {
   }
 };
 
+const getTodayISTDateString = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+
+const isDriverAssigned = (row) =>
+  Boolean(
+    String(row?.driver_name || '').trim() ||
+      String(row?.driver_number || '').trim() ||
+      row?.assign_advance_duty_id
+  );
+
+const matchesDateIST = (val, targetDate) => {
+  if (!val || !targetDate) return false;
+
+  return toISTDateInputString(val) === targetDate;
+};
+
 const ManualAdvanceDutyPage = () => {
   const router = useRouter();
   const [hasAccess, setHasAccess] = useState(true);
@@ -112,12 +146,22 @@ const ManualAdvanceDutyPage = () => {
   const [appliedFilters, setAppliedFilters] = useState(INITIAL_FILTERS);
   const [sortColumn, setSortColumn] = useState('id');
   const [sortDirection, setSortDirection] = useState('desc');
+  const [activeQuickCard, setActiveQuickCard] = useState(null);
+
+  const [summaryCounts, setSummaryCounts] = useState({
+    todayAdded: 0,
+    todayBooking: 0,
+    todayAssigned: 0,
+    todayPending: 0
+  });
+  const [summaryLoading, setSummaryLoading] = useState(false);
 
   // Vehicle categories from API
   const [vehicleCategories, setVehicleCategories] = useState([]);
 
-  // Form dialog (Add / Edit)
+  // Form dialog (Add / Edit / Driver Details)
   const [formOpen, setFormOpen] = useState(false);
+  const [formMode, setFormMode] = useState('add');
   const [editingDuty, setEditingDuty] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -196,12 +240,223 @@ const ManualAdvanceDutyPage = () => {
     };
   }, []);
 
+  const fetchAllMatchingDuties = useCallback(async (extraParams = {}) => {
+    const firstRes = await fetchManualAdvanceDuties({
+      page: 1,
+      perPage: 200,
+      ...extraParams
+    });
+
+    const firstRows = Array.isArray(firstRes?.data) ? firstRes.data : [];
+    const total = Number(firstRes?.totalRecords) || firstRows.length;
+    const effectivePerPage = firstRows.length || 200;
+    const totalPagesCount = Number(firstRes?.totalPages) || Math.ceil(total / effectivePerPage) || 1;
+
+    if (firstRows.length >= total || totalPagesCount <= 1) {
+      return firstRows;
+    }
+
+    const maxPages = Math.min(totalPagesCount, 25);
+    const pagePromises = [];
+
+    for (let p = 2; p <= maxPages; p += 1) {
+      pagePromises.push(
+        fetchManualAdvanceDuties({
+          page: p,
+          perPage: effectivePerPage,
+          ...extraParams
+        })
+      );
+    }
+
+    const restResults = await Promise.all(pagePromises);
+    const combined = [...firstRows];
+
+    restResults.forEach((res) => {
+      if (Array.isArray(res?.data)) {
+        combined.push(...res.data);
+      }
+    });
+
+    return combined;
+  }, []);
+
+  const loadSummaryCounts = useCallback(async () => {
+    if (!hasAccess) return;
+
+    setSummaryLoading(true);
+
+    try {
+      const todayIST = getTodayISTDateString();
+
+      const [bookingRes, createRes, recentRes] = await Promise.allSettled([
+        fetchAllMatchingDuties({
+          dateField: 'booking_date',
+          startDate: todayIST,
+          endDate: todayIST
+        }),
+        fetchAllMatchingDuties({
+          dateField: 'create_date',
+          startDate: todayIST,
+          endDate: todayIST
+        }),
+        fetchManualAdvanceDuties({
+          page: 1,
+          perPage: 200,
+          sortColumn: 'id',
+          sort: 'DESC'
+        })
+      ]);
+
+      const bookingDateRows = bookingRes.status === 'fulfilled' ? bookingRes.value : [];
+      const createDateRows = createRes.status === 'fulfilled' ? createRes.value : [];
+      const recentRowsRes = recentRes.status === 'fulfilled' ? recentRes.value : null;
+
+      const recentRows = Array.isArray(recentRowsRes?.data) ? recentRowsRes.data : [];
+      const totalInDb = Number(recentRowsRes?.totalRecords) || recentRows.length;
+
+      let fallbackAllRows = [];
+
+      if (bookingDateRows.length === 0 && totalInDb > recentRows.length) {
+        try {
+          fallbackAllRows = await fetchAllMatchingDuties({
+            sortColumn: 'id',
+            sort: 'DESC'
+          });
+        } catch (_) {
+          fallbackAllRows = [];
+        }
+      }
+
+      const bookingMap = new Map();
+
+      bookingDateRows.forEach((row) => {
+        if (row?.id !== undefined && row?.id !== null) {
+          bookingMap.set(row.id, row);
+        }
+      });
+
+      [...recentRows, ...fallbackAllRows].forEach((row) => {
+        if (
+          row?.id !== undefined &&
+          row?.id !== null &&
+          matchesDateIST(row?.booking_date, todayIST)
+        ) {
+          bookingMap.set(row.id, row);
+        }
+      });
+
+      const todayBookingRows = Array.from(bookingMap.values()).filter((row) =>
+        matchesDateIST(row?.booking_date, todayIST)
+      );
+
+      let todayAssigned = 0;
+      let todayPending = 0;
+
+      todayBookingRows.forEach((row) => {
+        if (isDriverAssigned(row)) {
+          todayAssigned += 1;
+        } else {
+          todayPending += 1;
+        }
+      });
+
+      const addedMap = new Map();
+
+      createDateRows.forEach((row) => {
+        if (row?.id !== undefined && row?.id !== null) {
+          addedMap.set(row.id, row);
+        }
+      });
+
+      [...recentRows, ...fallbackAllRows].forEach((row) => {
+        if (row?.id !== undefined && row?.id !== null) {
+          addedMap.set(row.id, row);
+        }
+      });
+
+      const todayAdded = Array.from(addedMap.values()).filter((row) =>
+        matchesDateIST(row?.create_date || row?.created_at, todayIST)
+      ).length;
+
+      setSummaryCounts({
+        todayAdded,
+        todayBooking: todayBookingRows.length,
+        todayAssigned,
+        todayPending
+      });
+    } catch (error) {
+      console.error('Error fetching manual advance duty summary:', error);
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, [hasAccess, fetchAllMatchingDuties]);
+
   const loadDuties = useCallback(async () => {
     if (!hasAccess) return;
 
     setLoading(true);
 
     try {
+      if (activeQuickCard) {
+        const todayIST = getTodayISTDateString();
+        const isBookingCard = activeQuickCard !== 'today_added';
+
+        let allRows = await fetchAllMatchingDuties({
+          search: appliedFilters.search,
+          trip_type: appliedFilters.trip_type,
+          commission_received_status: appliedFilters.commission_received_status,
+          duty_add_by: appliedFilters.duty_add_by,
+          by_app: appliedFilters.by_app,
+          staff_id: appliedFilters.staff_id,
+          dateField: isBookingCard ? 'booking_date' : appliedFilters.dateField,
+          startDate: isBookingCard ? todayIST : '',
+          endDate: isBookingCard ? todayIST : '',
+          sortColumn,
+          sort: sortDirection.toUpperCase()
+        });
+
+        if (isBookingCard && allRows.length === 0) {
+          allRows = await fetchAllMatchingDuties({
+            search: appliedFilters.search,
+            trip_type: appliedFilters.trip_type,
+            commission_received_status: appliedFilters.commission_received_status,
+            duty_add_by: appliedFilters.duty_add_by,
+            by_app: appliedFilters.by_app,
+            staff_id: appliedFilters.staff_id,
+            sortColumn,
+            sort: sortDirection.toUpperCase()
+          });
+        }
+
+        const filteredRows = allRows.filter((row) => {
+          if (activeQuickCard === 'today_added') {
+            return matchesDateIST(row?.create_date || row?.created_at, todayIST);
+          }
+
+          if (!matchesDateIST(row?.booking_date, todayIST)) {
+            return false;
+          }
+
+          if (activeQuickCard === 'today_assigned') {
+            return isDriverAssigned(row);
+          }
+
+          if (activeQuickCard === 'today_pending') {
+            return !isDriverAssigned(row);
+          }
+
+          return true;
+        });
+
+        const startIdx = page * perPage;
+
+        setRows(filteredRows.slice(startIdx, startIdx + perPage));
+        setTotalRecords(filteredRows.length);
+
+        return;
+      }
+
       const result = await fetchManualAdvanceDuties({
         page: page + 1,
         perPage,
@@ -226,11 +481,54 @@ const ManualAdvanceDutyPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [hasAccess, page, perPage, appliedFilters, sortColumn, sortDirection]);
+  }, [hasAccess, page, perPage, appliedFilters, sortColumn, sortDirection, activeQuickCard, fetchAllMatchingDuties]);
+
+  useEffect(() => {
+    loadSummaryCounts();
+  }, [loadSummaryCounts]);
 
   useEffect(() => {
     loadDuties();
   }, [loadDuties]);
+
+  const handleQuickCardClick = (cardKey) => {
+    if (activeQuickCard === cardKey) {
+      setActiveQuickCard(null);
+      setDraftFilters((prev) => ({
+        ...prev,
+        dateField: 'booking_date',
+        startDate: '',
+        endDate: ''
+      }));
+      setAppliedFilters((prev) => ({
+        ...prev,
+        dateField: 'booking_date',
+        startDate: '',
+        endDate: ''
+      }));
+      setPage(0);
+
+      return;
+    }
+
+    const todayIST = getTodayISTDateString();
+    const targetDateField = cardKey === 'today_added' ? 'create_date' : 'booking_date';
+
+    setActiveQuickCard(cardKey);
+    setDraftFilters((prev) => ({
+      ...prev,
+      dateField: targetDateField,
+      startDate: todayIST,
+      endDate: todayIST
+    }));
+    setAppliedFilters((prev) => ({
+      ...prev,
+      dateField: targetDateField,
+      startDate: todayIST,
+      endDate: todayIST
+    }));
+    setPage(0);
+  };
 
   // Live search matching advanceBooking/index.js behavior
   const handleSearchInputChange = (value) => {
@@ -248,11 +546,13 @@ const ManualAdvanceDutyPage = () => {
 
   const handleApplyFilters = (e) => {
     if (e) e.preventDefault();
+    setActiveQuickCard(null);
     setPage(0);
     setAppliedFilters({ ...draftFilters });
   };
 
   const handleResetFilters = () => {
+    setActiveQuickCard(null);
     setDraftFilters(INITIAL_FILTERS);
     setAppliedFilters(INITIAL_FILTERS);
     setSortColumn('id');
@@ -268,11 +568,29 @@ const ManualAdvanceDutyPage = () => {
   };
 
   const handleOpenAdd = () => {
+    setFormMode('add');
     setEditingDuty(null);
     setFormOpen(true);
   };
 
   const handleOpenEdit = async (row) => {
+    setFormMode('edit');
+    setEditingDuty(row);
+    setFormOpen(true);
+
+    try {
+      const res = await fetchManualAdvanceDutyById(row.id);
+
+      if (res?.data) {
+        setEditingDuty(res.data);
+      }
+    } catch (_) {
+      // Keep row data if single-fetch fails
+    }
+  };
+
+  const handleOpenDriverDetails = async (row) => {
+    setFormMode('driver');
     setEditingDuty(row);
     setFormOpen(true);
 
@@ -324,6 +642,7 @@ const ManualAdvanceDutyPage = () => {
       setFormOpen(false);
       setEditingDuty(null);
       loadDuties();
+      loadSummaryCounts();
     } catch (error) {
       console.error('Error saving manual advance duty:', error);
       setErrorMessage(error.message || 'Failed to save manual advance duty');
@@ -362,6 +681,8 @@ const ManualAdvanceDutyPage = () => {
       } else {
         loadDuties();
       }
+
+      loadSummaryCounts();
     } catch (error) {
       console.error('Error deleting manual advance duty:', error);
       setErrorMessage(error.message || 'Failed to delete manual advance duty');
@@ -621,6 +942,28 @@ const ManualAdvanceDutyPage = () => {
         ) : (
           '—'
         );
+      case 'remark': {
+        const primaryRemark = row.remark || row.driver_remark;
+
+        const tooltipText = [
+          row.remark ? `Remark: ${row.remark}` : null,
+          row.driver_remark ? `Driver Remark: ${row.driver_remark}` : null
+        ]
+          .filter(Boolean)
+          .join(' | ');
+
+        return primaryRemark ? (
+          <Tooltip title={tooltipText || primaryRemark} arrow>
+            <span>
+              {String(primaryRemark).length > 30
+                ? `${String(primaryRemark).slice(0, 30)}...`
+                : primaryRemark}
+            </span>
+          </Tooltip>
+        ) : (
+          '—'
+        );
+      }
       default:
         return row[columnId] !== undefined && row[columnId] !== null && String(row[columnId]).trim() !== ''
           ? row[columnId]
@@ -637,6 +980,47 @@ const ManualAdvanceDutyPage = () => {
       </Card>
     );
   }
+
+  const quickSummaryCards = [
+    {
+      key: 'today_added',
+      title: 'TODAY ADDED',
+      count: summaryCounts.todayAdded,
+      color: '#1976d2',
+      bg: '#e3f2fd',
+      activeBg: '#f5f9ff',
+      icon: <TodayIcon />
+    },
+    {
+      key: 'today_booking',
+      title: 'TODAY BOOKING DATE',
+      count: summaryCounts.todayBooking,
+      color: '#6d28d9',
+      bg: '#ede9fe',
+      activeBg: '#f8f5ff',
+      icon: <EventAvailableIcon />
+    },
+    {
+      key: 'today_assigned',
+      title: 'TODAY DRIVER ASSIGNED',
+      count: summaryCounts.todayAssigned,
+      color: '#2e7d32',
+      bg: '#e8f5e9',
+      activeBg: '#f4fbf4',
+      icon: <CheckCircleOutlineIcon />
+    },
+    {
+      key: 'today_pending',
+      title: 'TODAY DRIVER PENDING',
+      count: summaryCounts.todayPending,
+      color: '#e65100',
+      bg: '#fff3e0',
+      activeBg: '#fffaf2',
+      icon: <PendingActionsIcon />
+    }
+  ];
+
+  const activeCardMeta = quickSummaryCards.find((card) => card.key === activeQuickCard);
 
   return (
     <Grid container spacing={6}>
@@ -656,6 +1040,72 @@ const ManualAdvanceDutyPage = () => {
         >
           Add
         </Button>
+      </Grid>
+
+      {/* Clickable Today Summary Cards */}
+      <Grid item xs={12}>
+        <Grid container spacing={3}>
+          {quickSummaryCards.map((card) => {
+            const isActive = activeQuickCard === card.key;
+
+            return (
+              <Grid item xs={12} sm={6} md={3} key={card.key}>
+                <Card
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleQuickCardClick(card.key)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleQuickCardClick(card.key);
+                    }
+                  }}
+                  sx={{
+                    borderRadius: 2,
+                    boxShadow: isActive ? 3 : 1,
+                    p: 2,
+                    cursor: 'pointer',
+                    border: isActive ? `2px solid ${card.color}` : '2px solid transparent',
+                    backgroundColor: isActive ? card.activeBg : '#fff',
+                    transition: 'all 0.2s ease',
+                    '&:hover': {
+                      boxShadow: 3,
+                      transform: 'translateY(-1px)'
+                    }
+                  }}
+                >
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                      <Avatar sx={{ bgcolor: card.bg, color: card.color, width: 48, height: 48 }}>
+                        {card.icon}
+                      </Avatar>
+                      <div>
+                        <Typography variant="caption" color="textSecondary" sx={{ fontWeight: 600 }}>
+                          {card.title}
+                        </Typography>
+                        <Typography variant="h5" sx={{ fontWeight: 700, color: card.color }}>
+                          {summaryLoading ? '...' : card.count}
+                        </Typography>
+                      </div>
+                    </Box>
+                    {isActive && (
+                      <Chip
+                        label="Filtered"
+                        size="small"
+                        sx={{
+                          backgroundColor: card.color,
+                          color: '#fff',
+                          fontWeight: 600,
+                          fontSize: '0.7rem'
+                        }}
+                      />
+                    )}
+                  </Box>
+                </Card>
+              </Grid>
+            );
+          })}
+        </Grid>
       </Grid>
 
       {/* Search + Filter Toggle + Export matching advanceBooking/index.js */}
@@ -689,6 +1139,16 @@ const ManualAdvanceDutyPage = () => {
           >
             {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'}
           </Button>
+          {activeCardMeta && (
+            <Chip
+              label={`Card Filter: ${activeCardMeta.title}`}
+              color="primary"
+              size="small"
+              onDelete={() => handleQuickCardClick(activeCardMeta.key)}
+              deleteIcon={<ClearIcon />}
+              sx={{ fontWeight: 600 }}
+            />
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: '10px' }}>
@@ -705,14 +1165,22 @@ const ManualAdvanceDutyPage = () => {
             <form onSubmit={handleApplyFilters}>
               <Grid container spacing={2} alignItems="center">
                 <Grid item xs={12} sm={6} md={2}>
-                  <TextField
-                    fullWidth
-                    size="small"
-                    label="Trip Type"
-                    placeholder="Enter trip type"
-                    value={draftFilters.trip_type}
-                    onChange={(e) => handleDraftFilterChange('trip_type', e.target.value)}
-                  />
+                  <FormControl fullWidth size="small">
+                    <InputLabel id="filter-trip-type-label">Trip Type</InputLabel>
+                    <Select
+                      labelId="filter-trip-type-label"
+                      value={draftFilters.trip_type}
+                      label="Trip Type"
+                      onChange={(e) => handleDraftFilterChange('trip_type', e.target.value)}
+                    >
+                      <MenuItem value="">All</MenuItem>
+                      {TRIP_TYPE_OPTIONS.map((opt) => (
+                        <MenuItem key={opt} value={opt}>
+                          {opt}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
                 </Grid>
 
                 <Grid item xs={12} sm={6} md={2}>
@@ -939,6 +1407,14 @@ const ManualAdvanceDutyPage = () => {
                               <EditIcon sx={{ color: 'blue', fontSize: '20px' }} />
                             </IconButton>
                           </Tooltip>
+                          <Tooltip title="Driver Details" arrow>
+                            <IconButton
+                              onClick={() => handleOpenDriverDetails(row)}
+                              sx={{ ...actionButtonSx, marginRight: 0 }}
+                            >
+                              <BadgeIcon sx={{ color: '#7b1fa2', fontSize: '20px' }} />
+                            </IconButton>
+                          </Tooltip>
                           <Tooltip
                             title={
                               isAssigned
@@ -1093,7 +1569,7 @@ const ManualAdvanceDutyPage = () => {
         content="Are you sure you want to delete this manual advance duty? This action cannot be undone."
       />
 
-      {/* Add / Edit Modal */}
+      {/* Add / Edit / Driver Details Modal */}
       <ManualAdvanceDutyFormDialog
         open={formOpen}
         onClose={() => {
@@ -1104,6 +1580,7 @@ const ManualAdvanceDutyPage = () => {
         }}
         onSubmit={handleFormSubmit}
         initialData={editingDuty}
+        mode={formMode}
         vehicleCategories={vehicleCategories}
         submitting={submitting}
       />
@@ -1121,6 +1598,10 @@ const ManualAdvanceDutyPage = () => {
         onEdit={(duty) => {
           setViewOpen(false);
           handleOpenEdit(duty);
+        }}
+        onDriverDetails={(duty) => {
+          setViewOpen(false);
+          handleOpenDriverDetails(duty);
         }}
         onDelete={(duty) => {
           handleOpenConfirmDialog(duty.id);
