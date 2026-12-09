@@ -27,12 +27,17 @@ import {
   CircularProgress,
   SvgIcon,
   Collapse,
-  Avatar
+  Avatar,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  InputAdornment
 } from '@mui/material';
 import MuiAlert from '@mui/material/Alert';
 import PlusIcon from '@heroicons/react/24/solid/PlusIcon';
 import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
+import CancelIcon from '@mui/icons-material/Cancel';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -40,22 +45,23 @@ import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import DirectionsCarIcon from '@mui/icons-material/DirectionsCar';
 import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
 import BadgeIcon from '@mui/icons-material/Badge';
+import SendIcon from '@mui/icons-material/Send';
 import TodayIcon from '@mui/icons-material/Today';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import PendingActionsIcon from '@mui/icons-material/PendingActions';
 import ClearIcon from '@mui/icons-material/Clear';
-import ConfirmationDialog from 'src/components/Confirmation';
 import {
   fetchManualAdvanceDuties,
   fetchManualAdvanceDutyById,
   createManualAdvanceDuty,
   updateManualAdvanceDuty,
-  deleteManualAdvanceDuty,
+  cancelManualAdvanceDuty,
   exportManualAdvanceDutiesCsv,
   fetchVehicleCategoryOptions,
   sendManualAdvanceDutyCustomerWhatsapp,
-  sendManualAdvanceDutyDriverWhatsapp
+  sendManualAdvanceDutyDriverWhatsapp,
+  sendManualAdvanceDutyMsgToDriver
 } from 'src/apis/manualAdvanceDutyApis';
 import ManualAdvanceDutyFormDialog from 'src/views/manual-advance-duty/ManualAdvanceDutyFormDialog';
 import ManualAdvanceDutyViewDrawer from 'src/views/manual-advance-duty/ManualAdvanceDutyViewDrawer';
@@ -69,13 +75,16 @@ import {
   formatTimeDisplay,
   getCommissionStatusColor,
   getVehicleTypeLabel,
-  toISTDateInputString
+  toISTDateInputString,
+  isDutyCancelled,
+  sanitizeDecimal
 } from 'src/views/manual-advance-duty/constants';
 
 const TABLE_COLUMNS = [
   { id: 'id', label: 'ID', minWidth: 70, align: 'left' },
   { id: 'booking_id', label: 'Booking ID', minWidth: 115 },
-  { id: 'booking_date', label: 'Booking Date', minWidth: 135 },
+  { id: 'status', label: 'Status', minWidth: 110 },
+  { id: 'booking_date', label: 'Booking Date', minWidth: 145 },
   { id: 'customer_name', label: 'Customer', minWidth: 150 },
   { id: 'pickup_location', label: 'Pickup', minWidth: 185 },
   { id: 'drop_location', label: 'Drop', minWidth: 185 },
@@ -170,9 +179,16 @@ const ManualAdvanceDutyPage = () => {
   const [viewingDuty, setViewingDuty] = useState(null);
   const [viewLoading, setViewLoading] = useState(false);
 
-  // Delete confirmation dialog
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [deleteId, setDeleteId] = useState(null);
+  // Cancel duty dialog
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+
+  // Send WhatsApp msg to driver (with amount) dialog
+  const [driverMsgDialogOpen, setDriverMsgDialogOpen] = useState(false);
+  const [driverMsgTarget, setDriverMsgTarget] = useState(null);
+  const [driverMsgAmount, setDriverMsgAmount] = useState('');
 
   // Export state
   const [exporting, setExporting] = useState(false);
@@ -574,6 +590,8 @@ const ManualAdvanceDutyPage = () => {
   };
 
   const handleOpenEdit = async (row) => {
+    if (isDutyCancelled(row)) return;
+
     setFormMode('edit');
     setEditingDuty(row);
     setFormOpen(true);
@@ -590,6 +608,8 @@ const ManualAdvanceDutyPage = () => {
   };
 
   const handleOpenDriverDetails = async (row) => {
+    if (isDutyCancelled(row)) return;
+
     setFormMode('driver');
     setEditingDuty(row);
     setFormOpen(true);
@@ -651,41 +671,143 @@ const ManualAdvanceDutyPage = () => {
     }
   };
 
-  const handleOpenConfirmDialog = (id) => {
-    setDeleteId(id);
-    setConfirmOpen(true);
+  const handleOpenCancelDialog = (row) => {
+    if (!row?.id || isDutyCancelled(row)) return;
+
+    setCancelTarget(row);
+    setCancelReason('');
+    setCancelDialogOpen(true);
   };
 
-  const handleCloseConfirmDialog = () => {
-    setConfirmOpen(false);
-    setDeleteId(null);
+  const handleCloseCancelDialog = () => {
+    if (cancelling) return;
+
+    setCancelDialogOpen(false);
+    setCancelTarget(null);
+    setCancelReason('');
   };
 
-  const handleConfirmDelete = async () => {
-    const idToDelete = deleteId;
-    handleCloseConfirmDialog();
+  const handleConfirmCancel = async (e) => {
+    if (e) e.preventDefault();
+    if (!cancelTarget?.id || cancelling) return;
 
-    if (!idToDelete) return;
+    const targetId = cancelTarget.id;
+    const trimmedReason = cancelReason.trim();
+
+    setCancelling(true);
 
     try {
-      const res = await deleteManualAdvanceDuty(idToDelete);
-      setSuccessMessage(res?.message || 'Manual advance duty deleted successfully!');
+      const res = await cancelManualAdvanceDuty(targetId, trimmedReason);
 
-      if (viewingDuty?.id === idToDelete) {
-        setViewOpen(false);
-        setViewingDuty(null);
-      }
+      const updatedRecord =
+        res?.data && typeof res.data === 'object' && !Array.isArray(res.data)
+          ? res.data.data && typeof res.data.data === 'object'
+            ? res.data.data
+            : res.data
+          : null;
 
-      if (rows.length === 1 && page > 0) {
-        setPage((prev) => prev - 1);
-      } else {
-        loadDuties();
-      }
+      const cancelPatch = {
+        status: 'cancelled',
+        is_cancelled: 1,
+        ...(trimmedReason ? { cancel_reason: trimmedReason } : {}),
+        ...(updatedRecord || {})
+      };
 
+      setRows((prevRows) =>
+        prevRows.map((item) => (item.id === targetId ? { ...item, ...cancelPatch } : item))
+      );
+
+      setViewingDuty((prevDuty) =>
+        prevDuty?.id === targetId ? { ...prevDuty, ...cancelPatch } : prevDuty
+      );
+
+      setSuccessMessage(res?.message || 'Manual advance duty cancelled successfully!');
+      setCancelDialogOpen(false);
+      setCancelTarget(null);
+      setCancelReason('');
+      loadDuties();
       loadSummaryCounts();
     } catch (error) {
-      console.error('Error deleting manual advance duty:', error);
-      setErrorMessage(error.message || 'Failed to delete manual advance duty');
+      console.error('Error cancelling manual advance duty:', error);
+      setErrorMessage(error.message || 'Failed to cancel manual advance duty');
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const handleOpenDriverMsgDialog = (row) => {
+    if (!row?.id || isDutyCancelled(row)) return;
+
+    if (!row.driver_number || !String(row.driver_number).trim()) {
+      setErrorMessage('Driver number is required before sending message to driver');
+
+      return;
+    }
+
+    setDriverMsgTarget(row);
+    setDriverMsgAmount(row.commission_amount ? sanitizeDecimal(row.commission_amount) : '');
+    setDriverMsgDialogOpen(true);
+  };
+
+  const handleCloseDriverMsgDialog = () => {
+    if (driverMsgTarget && sendingWhatsappMap[`${driverMsgTarget.id}-driver-msg`]) return;
+
+    setDriverMsgDialogOpen(false);
+    setDriverMsgTarget(null);
+    setDriverMsgAmount('');
+  };
+
+  const handleConfirmSendDriverMsg = async (e) => {
+    if (e) e.preventDefault();
+    if (!driverMsgTarget?.id) return;
+
+    const parsedAmount = Number(driverMsgAmount);
+
+    if (!driverMsgAmount || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setErrorMessage('Please enter a valid amount greater than 0');
+
+      return;
+    }
+
+    const targetId = driverMsgTarget.id;
+    const actionKey = `${targetId}-driver-msg`;
+
+    setSendingWhatsappMap((prev) => ({ ...prev, [actionKey]: true }));
+
+    try {
+      const res = await sendManualAdvanceDutyMsgToDriver(targetId, parsedAmount);
+
+      const updatedRecord =
+        res?.data && typeof res.data === 'object' && !Array.isArray(res.data)
+          ? res.data.data && typeof res.data.data === 'object'
+            ? res.data.data
+            : res.data
+          : null;
+
+      if (updatedRecord) {
+        setRows((prevRows) =>
+          prevRows.map((item) => (item.id === targetId ? { ...item, ...updatedRecord } : item))
+        );
+
+        setViewingDuty((prevDuty) =>
+          prevDuty?.id === targetId ? { ...prevDuty, ...updatedRecord } : prevDuty
+        );
+      }
+
+      setSuccessMessage(res?.message || 'WhatsApp message sent to driver!');
+      setDriverMsgDialogOpen(false);
+      setDriverMsgTarget(null);
+      setDriverMsgAmount('');
+    } catch (error) {
+      console.error('Error sending WhatsApp message to driver:', error);
+      setErrorMessage(error.message || 'Failed to send WhatsApp message to driver');
+    } finally {
+      setSendingWhatsappMap((prev) => {
+        const next = { ...prev };
+        delete next[actionKey];
+
+        return next;
+      });
     }
   };
 
@@ -723,7 +845,7 @@ const ManualAdvanceDutyPage = () => {
   };
 
   const handleSendWhatsapp = async (row, type) => {
-    if (!row?.id) return;
+    if (!row?.id || isDutyCancelled(row)) return;
 
     if (type === 'customer' && Number(row.send_customer_msg) === 1) return;
     if (type === 'driver' && Number(row.send_customer_driver_msg) === 1) return;
@@ -793,7 +915,7 @@ const ManualAdvanceDutyPage = () => {
   };
 
   const handleAssignAdvanceDuty = (row) => {
-    if (!row?.id || row.assign_advance_duty_id) return;
+    if (!row?.id || row.assign_advance_duty_id || isDutyCancelled(row)) return;
 
     router.push({
       pathname: '/advanceBooking/addAdvanceBooking',
@@ -836,6 +958,19 @@ const ManualAdvanceDutyPage = () => {
             {row.id}
           </span>
         );
+      case 'status': {
+        const cancelled = isDutyCancelled(row);
+
+        return (
+          <Chip
+            label={cancelled ? 'Cancelled' : 'Active'}
+            color={cancelled ? 'error' : 'success'}
+            variant={cancelled ? 'filled' : 'outlined'}
+            size="small"
+            sx={{ fontWeight: 600 }}
+          />
+        );
+      }
       case 'booking_date':
         return (
           <Box>
@@ -845,6 +980,11 @@ const ManualAdvanceDutyPage = () => {
             {row.pickup_time && (
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                 {formatTimeDisplay(row.pickup_time)}
+              </Typography>
+            )}
+            {row.return_date && (
+              <Typography variant="caption" color="primary.main" sx={{ display: 'block' }}>
+                Return: {formatDateOnly(row.return_date)}
               </Typography>
             )}
           </Box>
@@ -882,14 +1022,30 @@ const ManualAdvanceDutyPage = () => {
           '—'
         );
       case 'drop_location':
-        return row.drop_location ? (
-          <Tooltip title={row.drop_location} arrow>
-            <span>
-              {row.drop_location.length > 36
-                ? `${row.drop_location.slice(0, 36)}...`
-                : row.drop_location}
-            </span>
-          </Tooltip>
+        return row.drop_location || row.stop_point ? (
+          <Box>
+            {row.drop_location ? (
+              <Tooltip title={row.drop_location} arrow>
+                <span>
+                  {row.drop_location.length > 36
+                    ? `${row.drop_location.slice(0, 36)}...`
+                    : row.drop_location}
+                </span>
+              </Tooltip>
+            ) : (
+              '—'
+            )}
+            {row.stop_point && (
+              <Tooltip title={`Stop: ${row.stop_point}`} arrow>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                  Stop:{' '}
+                  {row.stop_point.length > 28
+                    ? `${row.stop_point.slice(0, 28)}...`
+                    : row.stop_point}
+                </Typography>
+              </Tooltip>
+            )}
+          </Box>
         ) : (
           '—'
         );
@@ -1368,16 +1524,26 @@ const ManualAdvanceDutyPage = () => {
                   </TableRow>
                 ) : (
                   rows.map((row) => {
+                    const isCancelled = isDutyCancelled(row);
                     const isAssigned = Boolean(row.assign_advance_duty_id);
                     const isCustomerSent = Number(row.send_customer_msg) === 1;
                     const isDriverSent = Number(row.send_customer_driver_msg) === 1;
                     const isSendingCustomer = Boolean(sendingWhatsappMap[`${row.id}-customer`]);
                     const isSendingDriver = Boolean(sendingWhatsappMap[`${row.id}-driver`]);
+                    const isSendingDriverMsg = Boolean(sendingWhatsappMap[`${row.id}-driver-msg`]);
 
                     return (
                     <TableRow
                       key={row.id}
                       hover
+                      sx={
+                        isCancelled
+                          ? {
+                              backgroundColor: '#fff5f5',
+                              opacity: 0.85
+                            }
+                          : undefined
+                      }
                     >
                       {TABLE_COLUMNS.map((col) => (
                         <TableCell
@@ -1402,40 +1568,38 @@ const ManualAdvanceDutyPage = () => {
                               <VisibilityIcon sx={{ color: '#2e7d32', fontSize: '20px' }} />
                             </IconButton>
                           </Tooltip>
-                          <Tooltip title="Edit" arrow>
-                            <IconButton onClick={() => handleOpenEdit(row)} sx={{ ...actionButtonSx, marginRight: 0 }}>
-                              <EditIcon sx={{ color: 'blue', fontSize: '20px' }} />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title="Driver Details" arrow>
-                            <IconButton
-                              onClick={() => handleOpenDriverDetails(row)}
-                              sx={{ ...actionButtonSx, marginRight: 0 }}
-                            >
-                              <BadgeIcon sx={{ color: '#7b1fa2', fontSize: '20px' }} />
-                            </IconButton>
+                          <Tooltip title={isCancelled ? 'Cancelled duty cannot be edited' : 'Edit'} arrow>
+                            <span>
+                              <IconButton
+                                disabled={isCancelled}
+                                onClick={() => handleOpenEdit(row)}
+                                sx={{
+                                  ...actionButtonSx,
+                                  marginRight: 0,
+                                  opacity: isCancelled ? 0.55 : 1
+                                }}
+                              >
+                                <EditIcon sx={{ color: isCancelled ? '#9e9e9e' : 'blue', fontSize: '20px' }} />
+                              </IconButton>
+                            </span>
                           </Tooltip>
                           <Tooltip
-                            title={
-                              isAssigned
-                                ? `Already assigned to Advance Duty #${row.assign_advance_duty_id}`
-                                : 'Assign to Advance Duty'
-                            }
+                            title={isCancelled ? 'Cancelled duty cannot be updated' : 'Driver Details'}
                             arrow
                           >
                             <span>
                               <IconButton
-                                disabled={isAssigned}
-                                onClick={() => handleAssignAdvanceDuty(row)}
+                                disabled={isCancelled}
+                                onClick={() => handleOpenDriverDetails(row)}
                                 sx={{
                                   ...actionButtonSx,
                                   marginRight: 0,
-                                  opacity: isAssigned ? 0.55 : 1
+                                  opacity: isCancelled ? 0.55 : 1
                                 }}
                               >
-                                <AssignmentIndIcon
+                                <BadgeIcon
                                   sx={{
-                                    color: isAssigned ? '#9e9e9e' : '#1976d2',
+                                    color: isCancelled ? '#9e9e9e' : '#7b1fa2',
                                     fontSize: '20px'
                                   }}
                                 />
@@ -1444,20 +1608,51 @@ const ManualAdvanceDutyPage = () => {
                           </Tooltip>
                           <Tooltip
                             title={
-                              isCustomerSent
-                                ? 'Customer WhatsApp already sent'
-                                : 'Send booking message to customer on WhatsApp'
+                              isCancelled
+                                ? 'Cancelled duty cannot be assigned'
+                                : isAssigned
+                                  ? `Already assigned to Advance Duty #${row.assign_advance_duty_id}`
+                                  : 'Assign to Advance Duty'
                             }
                             arrow
                           >
                             <span>
                               <IconButton
-                                disabled={isCustomerSent || isSendingCustomer}
+                                disabled={isCancelled || isAssigned}
+                                onClick={() => handleAssignAdvanceDuty(row)}
+                                sx={{
+                                  ...actionButtonSx,
+                                  marginRight: 0,
+                                  opacity: isCancelled || isAssigned ? 0.55 : 1
+                                }}
+                              >
+                                <AssignmentIndIcon
+                                  sx={{
+                                    color: isCancelled || isAssigned ? '#9e9e9e' : '#1976d2',
+                                    fontSize: '20px'
+                                  }}
+                                />
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                          <Tooltip
+                            title={
+                              isCancelled
+                                ? 'Duty is cancelled'
+                                : isCustomerSent
+                                  ? 'Customer WhatsApp already sent'
+                                  : 'Send booking message to customer on WhatsApp'
+                            }
+                            arrow
+                          >
+                            <span>
+                              <IconButton
+                                disabled={isCancelled || isCustomerSent || isSendingCustomer}
                                 onClick={() => handleSendWhatsapp(row, 'customer')}
                                 sx={{
                                   ...actionButtonSx,
                                   marginRight: 0,
-                                  opacity: isCustomerSent ? 0.55 : 1
+                                  opacity: isCancelled || isCustomerSent ? 0.55 : 1
                                 }}
                               >
                                 {isSendingCustomer ? (
@@ -1465,7 +1660,7 @@ const ManualAdvanceDutyPage = () => {
                                 ) : (
                                   <WhatsAppIcon
                                     sx={{
-                                      color: isCustomerSent ? '#9e9e9e' : '#25D366',
+                                      color: isCancelled || isCustomerSent ? '#9e9e9e' : '#25D366',
                                       fontSize: '20px'
                                     }}
                                   />
@@ -1475,20 +1670,22 @@ const ManualAdvanceDutyPage = () => {
                           </Tooltip>
                           <Tooltip
                             title={
-                              isDriverSent
-                                ? 'Driver WhatsApp already sent'
-                                : 'Send driver details to customer on WhatsApp'
+                              isCancelled
+                                ? 'Duty is cancelled'
+                                : isDriverSent
+                                  ? 'Driver WhatsApp already sent'
+                                  : 'Send driver details to customer on WhatsApp'
                             }
                             arrow
                           >
                             <span>
                               <IconButton
-                                disabled={isDriverSent || isSendingDriver}
+                                disabled={isCancelled || isDriverSent || isSendingDriver}
                                 onClick={() => handleSendWhatsapp(row, 'driver')}
                                 sx={{
                                   ...actionButtonSx,
                                   marginRight: 0,
-                                  opacity: isDriverSent ? 0.55 : 1
+                                  opacity: isCancelled || isDriverSent ? 0.55 : 1
                                 }}
                               >
                                 {isSendingDriver ? (
@@ -1496,7 +1693,7 @@ const ManualAdvanceDutyPage = () => {
                                 ) : (
                                   <DirectionsCarIcon
                                     sx={{
-                                      color: isDriverSent ? '#9e9e9e' : '#ed6c02',
+                                      color: isCancelled || isDriverSent ? '#9e9e9e' : '#ed6c02',
                                       fontSize: '20px'
                                     }}
                                   />
@@ -1504,13 +1701,59 @@ const ManualAdvanceDutyPage = () => {
                               </IconButton>
                             </span>
                           </Tooltip>
-                          <Tooltip title="Delete" arrow>
-                            <IconButton
-                              onClick={() => handleOpenConfirmDialog(row.id)}
-                              sx={{ ...actionButtonSx, marginRight: 0 }}
-                            >
-                              <DeleteIcon sx={{ color: 'red', fontSize: '20px' }} />
-                            </IconButton>
+                          <Tooltip
+                            title={
+                              isCancelled
+                                ? 'Duty is cancelled'
+                                : 'Send WhatsApp template message to driver (with amount)'
+                            }
+                            arrow
+                          >
+                            <span>
+                              <IconButton
+                                disabled={isCancelled || isSendingDriverMsg}
+                                onClick={() => handleOpenDriverMsgDialog(row)}
+                                sx={{
+                                  ...actionButtonSx,
+                                  marginRight: 0,
+                                  opacity: isCancelled ? 0.55 : 1
+                                }}
+                              >
+                                {isSendingDriverMsg ? (
+                                  <CircularProgress size={16} />
+                                ) : (
+                                  <SendIcon
+                                    sx={{
+                                      color: isCancelled ? '#9e9e9e' : '#0288d1',
+                                      fontSize: '20px'
+                                    }}
+                                  />
+                                )}
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                          <Tooltip
+                            title={isCancelled ? 'Duty already cancelled' : 'Cancel Duty'}
+                            arrow
+                          >
+                            <span>
+                              <IconButton
+                                disabled={isCancelled}
+                                onClick={() => handleOpenCancelDialog(row)}
+                                sx={{
+                                  ...actionButtonSx,
+                                  marginRight: 0,
+                                  opacity: isCancelled ? 0.55 : 1
+                                }}
+                              >
+                                <CancelIcon
+                                  sx={{
+                                    color: isCancelled ? '#9e9e9e' : '#d32f2f',
+                                    fontSize: '20px'
+                                  }}
+                                />
+                              </IconButton>
+                            </span>
                           </Tooltip>
                         </Box>
                       </TableCell>
@@ -1560,14 +1803,100 @@ const ManualAdvanceDutyPage = () => {
         </MuiAlert>
       </Snackbar>
 
-      {/* Confirmation Dialog matching advanceBooking/index.js */}
-      <ConfirmationDialog
-        open={confirmOpen}
-        onClose={handleCloseConfirmDialog}
-        onConfirm={handleConfirmDelete}
-        title="Confirm Delete"
-        content="Are you sure you want to delete this manual advance duty? This action cannot be undone."
-      />
+      {/* Cancel Duty Dialog */}
+      <Dialog open={cancelDialogOpen} onClose={handleCloseCancelDialog} fullWidth maxWidth="xs">
+        <form onSubmit={handleConfirmCancel}>
+          <DialogTitle sx={{ fontWeight: 700, color: '#d32f2f' }}>
+            Cancel Manual Advance Duty
+          </DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" sx={{ mb: 2 }}>
+              Are you sure you want to cancel Duty <b>#{cancelTarget?.id}</b>? Once cancelled, all edit and messaging actions will be disabled.
+            </Typography>
+            <TextField
+              fullWidth
+              size="small"
+              multiline
+              minRows={2}
+              label="Cancel Reason (Optional)"
+              placeholder="Enter cancellation reason..."
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              disabled={cancelling}
+            />
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button onClick={handleCloseCancelDialog} disabled={cancelling} color="inherit" variant="outlined">
+              Close
+            </Button>
+            <Button
+              type="submit"
+              disabled={cancelling}
+              color="error"
+              variant="contained"
+              startIcon={cancelling ? <CircularProgress size={16} color="inherit" /> : null}
+            >
+              {cancelling ? 'Cancelling...' : 'Confirm Cancel'}
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
+
+      {/* Send WhatsApp Message to Driver (with Amount) Dialog */}
+      <Dialog open={driverMsgDialogOpen} onClose={handleCloseDriverMsgDialog} fullWidth maxWidth="xs">
+        <form onSubmit={handleConfirmSendDriverMsg}>
+          <DialogTitle sx={{ fontWeight: 700, color: '#0288d1' }}>
+            Send Msg to Driver
+          </DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              Duty <b>#{driverMsgTarget?.id}</b> • Driver:{' '}
+              <b>{driverMsgTarget?.driver_name || 'N/A'}</b> ({driverMsgTarget?.driver_number || '—'})
+            </Typography>
+            <TextField
+              fullWidth
+              size="small"
+              autoFocus
+              required
+              label="Amount"
+              placeholder="Enter amount"
+              value={driverMsgAmount}
+              onChange={(e) => setDriverMsgAmount(sanitizeDecimal(e.target.value))}
+              inputProps={{ inputMode: 'decimal' }}
+              InputProps={{
+                startAdornment: <InputAdornment position="start">₹</InputAdornment>
+              }}
+            />
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button
+              onClick={handleCloseDriverMsgDialog}
+              disabled={Boolean(driverMsgTarget && sendingWhatsappMap[`${driverMsgTarget.id}-driver-msg`])}
+              color="inherit"
+              variant="outlined"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={Boolean(driverMsgTarget && sendingWhatsappMap[`${driverMsgTarget.id}-driver-msg`])}
+              startIcon={
+                driverMsgTarget && sendingWhatsappMap[`${driverMsgTarget.id}-driver-msg`] ? (
+                  <CircularProgress size={16} color="inherit" />
+                ) : (
+                  <SendIcon />
+                )
+              }
+              sx={{ backgroundColor: '#0288d1', '&:hover': { backgroundColor: '#0277bd' } }}
+            >
+              {driverMsgTarget && sendingWhatsappMap[`${driverMsgTarget.id}-driver-msg`]
+                ? 'Sending...'
+                : 'Send WhatsApp'}
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
 
       {/* Add / Edit / Driver Details Modal */}
       <ManualAdvanceDutyFormDialog
@@ -1603,8 +1932,8 @@ const ManualAdvanceDutyPage = () => {
           setViewOpen(false);
           handleOpenDriverDetails(duty);
         }}
-        onDelete={(duty) => {
-          handleOpenConfirmDialog(duty.id);
+        onCancel={(duty) => {
+          handleOpenCancelDialog(duty);
         }}
         onAssign={(duty) => {
           setViewOpen(false);
@@ -1616,13 +1945,16 @@ const ManualAdvanceDutyPage = () => {
         }}
         onSendCustomer={(duty) => handleSendWhatsapp(duty, 'customer')}
         onSendDriver={(duty) => handleSendWhatsapp(duty, 'driver')}
+        onSendMsgToDriver={(duty) => handleOpenDriverMsgDialog(duty)}
         sendingAction={
           viewingDuty
             ? sendingWhatsappMap[`${viewingDuty.id}-customer`]
               ? 'customer'
               : sendingWhatsappMap[`${viewingDuty.id}-driver`]
                 ? 'driver'
-                : null
+                : sendingWhatsappMap[`${viewingDuty.id}-driver-msg`]
+                  ? 'driver-msg'
+                  : null
             : null
         }
       />
