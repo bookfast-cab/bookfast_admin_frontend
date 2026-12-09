@@ -281,7 +281,7 @@ const ManualAdvanceDutyViewDrawer = ({
             {isCancelled && (
               <Alert severity="error" sx={{ mb: 3 }}>
                 <Typography variant="body2" fontWeight={600}>
-                  This manual advance duty has been cancelled. All edit and messaging actions are disabled.
+                  This manual advance duty has been cancelled.
                 </Typography>
                 {duty.cancel_reason && (
                   <Typography variant="caption" display="block" sx={{ mt: 0.5 }}>
