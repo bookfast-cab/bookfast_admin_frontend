@@ -18,6 +18,13 @@ import InputLabel from '@mui/material/InputLabel';
 import Select from '@mui/material/Select';
 import MenuItem from '@mui/material/MenuItem';
 import { appendAdvanceDutyDisclaimer } from 'src/utils/utils';
+import {
+  buildDistanceLocationParam,
+  computeEndDateFromDuration,
+  createDebouncedDistanceLookup,
+  formatDistanceText,
+  formatDurationText,
+} from 'src/apis/distanceApis';
 
 const EditAdvanceBooking = () => {
   const router = useRouter();
@@ -192,38 +199,18 @@ const EditAdvanceBooking = () => {
     }
   };
 
-  const calculateEndDate = (startDateStr, durationStr) => {
-    if (!startDateStr || !durationStr) return '';
-    const startDate = new Date(startDateStr);
-    let minutesToAdd = 0;
-
-    const hourMinRegex = /(\d+)\s*hour[s]?\s*(\d+)?\s*min[s]?/i;
-    const hourOnlyRegex = /(\d+)\s*hour[s]?/i;
-    const minOnlyRegex = /(\d+)\s*min[s]?/i;
-
-    if (hourMinRegex.test(durationStr)) {
-      const match = durationStr.match(hourMinRegex);
-      minutesToAdd = parseInt(match[1]) * 60 + parseInt(match[2] || '0');
-    } else if (hourOnlyRegex.test(durationStr)) {
-      const match = durationStr.match(hourOnlyRegex);
-      minutesToAdd = parseInt(match[1]) * 60;
-    } else if (minOnlyRegex.test(durationStr)) {
-      const match = durationStr.match(minOnlyRegex);
-      minutesToAdd = parseInt(match[1]);
-    }
-
-    startDate.setMinutes(startDate.getMinutes() + minutesToAdd);
-    const yyyy = startDate.getFullYear();
-    const mm = String(startDate.getMonth() + 1).padStart(2, '0');
-    const dd = String(startDate.getDate()).padStart(2, '0');
-    const hh = String(startDate.getHours()).padStart(2, '0');
-    const mi = String(startDate.getMinutes()).padStart(2, '0');
-
-    return `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
-  };
+  const calculateEndDate = (startDateStr, durationStr) =>
+    computeEndDateFromDuration(startDateStr, durationStr);
 
   const [pickupRef, setPickupRef] = useState(null);
   const [dropRef, setDropRef] = useState(null);
+  const distanceLookupRef = useRef(null);
+
+  if (!distanceLookupRef.current) {
+    distanceLookupRef.current = createDebouncedDistanceLookup(250);
+  }
+
+  useEffect(() => () => distanceLookupRef.current?.cancel(), []);
 
   const handlePlaceSelect = async (place, fieldName) => {
     if (!place?.geometry) return;
@@ -240,35 +227,31 @@ const EditAdvanceBooking = () => {
 
     setFormData(updated);
 
-    const pickupLat = fieldName === 'pickup' ? lat : formData.pickupLat;
-    const pickupLng = fieldName === 'pickup' ? lng : formData.pickupLng;
-    const dropLat = fieldName === 'drop' ? lat : formData.dropLat;
-    const dropLng = fieldName === 'drop' ? lng : formData.dropLng;
+    const origin = buildDistanceLocationParam(updated.pickup);
+    const destination = buildDistanceLocationParam(updated.drop);
 
-    if (pickupLat && pickupLng && dropLat && dropLng && window.google) {
-      const service = new window.google.maps.DistanceMatrixService();
-      service.getDistanceMatrix(
-        {
-          origins: [{ lat: parseFloat(pickupLat), lng: parseFloat(pickupLng) }],
-          destinations: [
-            { lat: parseFloat(dropLat), lng: parseFloat(dropLng) },
-          ],
-          travelMode: window.google.maps.TravelMode.DRIVING,
-          unitSystem: window.google.maps.UnitSystem.METRIC,
+    if (origin && destination) {
+      distanceLookupRef.current.trigger(origin, destination, {
+        onSuccess: (data) => {
+          const distanceText = formatDistanceText(data?.distance);
+          const durationText = formatDurationText(data?.duration);
+          const durationSeconds = data?.duration?.value;
+
+          setFormData((prev) => ({
+            ...prev,
+            distance: distanceText || prev.distance,
+            estimatedTime: durationText || prev.estimatedTime,
+            enddate:
+              prev.date && (durationText || Number.isFinite(Number(durationSeconds)))
+                ? computeEndDateFromDuration(prev.date, durationText, durationSeconds)
+                : prev.enddate,
+          }));
         },
-        (res, status) => {
-          if (status === 'OK') {
-            const element = res.rows[0].elements[0];
-            if (element.status === 'OK') {
-              setFormData((prev) => ({
-                ...prev,
-                distance: element.distance.text,
-                estimatedTime: element.duration.text,
-              }));
-            }
-          }
-        }
-      );
+        onError: (err) => {
+          console.error('Route distance error:', err);
+          setErrorMessage(err?.message || 'Failed to calculate route distance');
+        },
+      });
     }
   };
 

@@ -17,6 +17,12 @@ import FormControl from '@mui/material/FormControl';
 import InputLabel from '@mui/material/InputLabel';
 import Select from '@mui/material/Select';
 import MenuItem from '@mui/material/MenuItem';
+import {
+  buildDistanceLocationParam,
+  createDebouncedDistanceLookup,
+  formatDistanceText,
+  formatDurationText,
+} from 'src/apis/distanceApis';
 
 const EditDriverPost = () => {
   const router = useRouter();
@@ -207,6 +213,13 @@ const EditDriverPost = () => {
 
   const [pickupRef, setPickupRef] = useState(null);
   const [dropRef, setDropRef] = useState(null);
+  const distanceLookupRef = useRef(null);
+
+  if (!distanceLookupRef.current) {
+    distanceLookupRef.current = createDebouncedDistanceLookup(250);
+  }
+
+  useEffect(() => () => distanceLookupRef.current?.cancel(), []);
 
   const handlePlaceSelect = async (place, fieldName) => {
     if (!place?.geometry) return;
@@ -223,35 +236,26 @@ const EditDriverPost = () => {
 
     setFormData(updated);
 
-    const pickLat = fieldName === 'pick_address' ? lat : formData.pick_lat;
-    const pickLng = fieldName === 'pick_address' ? lng : formData.pick_lng;
-    const dropLat = fieldName === 'drop_address' ? lat : formData.drop_lat;
-    const dropLng = fieldName === 'drop_address' ? lng : formData.drop_lng;
+    const origin = buildDistanceLocationParam(updated.pick_address);
+    const destination = buildDistanceLocationParam(updated.drop_address);
 
-    if (pickLat && pickLng && dropLat && dropLng && window.google) {
-      const service = new window.google.maps.DistanceMatrixService();
-      service.getDistanceMatrix(
-        {
-          origins: [{ lat: parseFloat(pickLat), lng: parseFloat(pickLng) }],
-          destinations: [
-            { lat: parseFloat(dropLat), lng: parseFloat(dropLng) },
-          ],
-          travelMode: window.google.maps.TravelMode.DRIVING,
-          unitSystem: window.google.maps.UnitSystem.METRIC,
+    if (origin && destination) {
+      distanceLookupRef.current.trigger(origin, destination, {
+        onSuccess: (data) => {
+          const distanceText = formatDistanceText(data?.distance);
+          const durationText = formatDurationText(data?.duration);
+
+          setFormData((prev) => ({
+            ...prev,
+            distance: distanceText || prev.distance,
+            duration: durationText || prev.duration,
+          }));
         },
-        (res, status) => {
-          if (status === 'OK') {
-            const element = res.rows[0].elements[0];
-            if (element.status === 'OK') {
-              setFormData((prev) => ({
-                ...prev,
-                distance: element.distance.text,
-                duration: element.duration.text,
-              }));
-            }
-          }
-        }
-      );
+        onError: (err) => {
+          console.error('Route distance error:', err);
+          setErrorMessage(err?.message || 'Failed to calculate route distance');
+        },
+      });
     }
   };
 
