@@ -28,6 +28,13 @@ import {
     GOOGLE_MAPS_LIBRARIES,
     normalizeTimeForInput,
 } from 'src/views/manual-advance-duty/constants';
+import {
+    buildDistanceLocationParam,
+    computeEndDateFromDuration,
+    createDebouncedDistanceLookup,
+    formatDistanceText,
+    formatDurationText,
+} from 'src/apis/distanceApis';
 
 
 const resolveCabCategoryId = (rawVehicleType, categories = []) => {
@@ -58,6 +65,40 @@ const AddAdvanceBooking = () => {
     const [rawManualVehicleType, setRawManualVehicleType] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const geocodedDutyRef = useRef(false);
+    const preloadedDistanceRef = useRef(false);
+    const distanceLookupRef = useRef(null);
+
+    if (!distanceLookupRef.current) {
+        distanceLookupRef.current = createDebouncedDistanceLookup(250);
+    }
+
+    useEffect(() => () => distanceLookupRef.current?.cancel(), []);
+
+    const triggerRouteDistance = useCallback((origin, destination) => {
+        if (!origin || !destination) return;
+
+        distanceLookupRef.current.trigger(origin, destination, {
+            onSuccess: (data) => {
+                const distanceText = formatDistanceText(data?.distance);
+                const durationText = formatDurationText(data?.duration);
+                const durationSeconds = data?.duration?.value;
+
+                setFormData((prev) => ({
+                    ...prev,
+                    distance: distanceText || prev.distance,
+                    estimatedTime: durationText || prev.estimatedTime,
+                    enddate:
+                        prev.date && (durationText || Number.isFinite(Number(durationSeconds)))
+                            ? computeEndDateFromDuration(prev.date, durationText, durationSeconds)
+                            : prev.enddate,
+                }));
+            },
+            onError: (err) => {
+                console.error('Route distance error:', err);
+                setErrorMessage(err?.message || 'Failed to calculate route distance');
+            },
+        });
+    }, []);
 
     const { isLoaded: isGoogleMapsLoaded } = useJsApiLoader({
         id: 'script-loader',
@@ -110,6 +151,7 @@ const AddAdvanceBooking = () => {
 
         let active = true;
         geocodedDutyRef.current = false;
+        preloadedDistanceRef.current = false;
         setManualDutyLoading(true);
 
         const loadManualDuty = async () => {
@@ -222,39 +264,6 @@ const AddAdvanceBooking = () => {
                 dropLat: prev.dropLat || dropCoords?.lat || '',
                 dropLng: prev.dropLng || dropCoords?.lng || '',
             }));
-
-            if (pickupCoords && dropCoords) {
-                const service = new window.google.maps.DistanceMatrixService();
-
-                service.getDistanceMatrix(
-                    {
-                        origins: [pickupCoords],
-                        destinations: [dropCoords],
-                        travelMode: window.google.maps.TravelMode.DRIVING,
-                        unitSystem: window.google.maps.UnitSystem.METRIC,
-                    },
-                    (response, status) => {
-                        if (status === 'OK') {
-                            const element = response?.rows?.[0]?.elements?.[0];
-                            if (element?.status === 'OK') {
-                                setFormData((prev) => {
-                                    const durationText = element.duration?.text || '';
-
-                                    return {
-                                        ...prev,
-                                        distance: element.distance?.text || prev.distance,
-                                        estimatedTime: durationText || prev.estimatedTime,
-                                        enddate:
-                                            prev.date && durationText
-                                                ? calculateEndDate(prev.date, durationText)
-                                                : prev.enddate,
-                                    };
-                                });
-                            }
-                        }
-                    }
-                );
-            }
         };
 
         resolveLocationsAndDistance();
@@ -268,6 +277,28 @@ const AddAdvanceBooking = () => {
         formData.pickupLng,
         formData.dropLat,
         formData.dropLng,
+    ]);
+
+    useEffect(() => {
+        if (!manualDutyId || !manualDutyLoaded || preloadedDistanceRef.current) {
+            return;
+        }
+
+        const origin = buildDistanceLocationParam(formData.pickup);
+        const destination = buildDistanceLocationParam(formData.drop);
+
+        if (!origin || !destination) {
+            return;
+        }
+
+        preloadedDistanceRef.current = true;
+        triggerRouteDistance(origin, destination);
+    }, [
+        manualDutyId,
+        manualDutyLoaded,
+        formData.pickup,
+        formData.drop,
+        triggerRouteDistance,
     ]);
 
     const handleCloseSnackbar = () => {
@@ -374,40 +405,8 @@ const AddAdvanceBooking = () => {
     const [pickupRef, setPickupRef] = useState(null);
     const [dropRef, setDropRef] = useState(null);
 
- const calculateEndDate = (startDateStr, durationStr) => {
-  if (!startDateStr || !durationStr) return '';
-
-  const startDate = new Date(startDateStr);
-
-  let minutesToAdd = 0;
-
-  const hourMinRegex = /(\d+)\s*hour[s]?\s*(\d+)?\s*min[s]?/i;
-  const hourOnlyRegex = /(\d+)\s*hour[s]?/i;
-  const minOnlyRegex = /(\d+)\s*min[s]?/i;
-
-  if (hourMinRegex.test(durationStr)) {
-    const match = durationStr.match(hourMinRegex);
-    minutesToAdd = parseInt(match[1]) * 60 + parseInt(match[2] || '0');
-  } else if (hourOnlyRegex.test(durationStr)) {
-    const match = durationStr.match(hourOnlyRegex);
-    minutesToAdd = parseInt(match[1]) * 60;
-  } else if (minOnlyRegex.test(durationStr)) {
-    const match = durationStr.match(minOnlyRegex);
-    minutesToAdd = parseInt(match[1]);
-  }
-
-  startDate.setMinutes(startDate.getMinutes() + minutesToAdd);
-
-  const yyyy = startDate.getFullYear();
-  const mm = String(startDate.getMonth() + 1).padStart(2, '0');
-  const dd = String(startDate.getDate()).padStart(2, '0');
-  const hh = String(startDate.getHours()).padStart(2, '0');
-  const mi = String(startDate.getMinutes()).padStart(2, '0');
-
-  return `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
-};
-
-
+ const calculateEndDate = (startDateStr, durationStr) =>
+  computeEndDateFromDuration(startDateStr, durationStr);
 
     const handlePlaceSelect = async (place, fieldName) => {
         if (!place?.geometry) return;
@@ -425,37 +424,11 @@ const AddAdvanceBooking = () => {
 
         setFormData(updatedForm);
 
-        // Check if both pickup and drop are selected
-        const pickupLat = fieldName === 'pickup' ? lat : formData.pickupLat;
-        const pickupLng = fieldName === 'pickup' ? lng : formData.pickupLng;
-        const dropLat = fieldName === 'drop' ? lat : formData.dropLat;
-        const dropLng = fieldName === 'drop' ? lng : formData.dropLng;
+        const origin = buildDistanceLocationParam(updatedForm.pickup);
+        const destination = buildDistanceLocationParam(updatedForm.drop);
 
-        if (pickupLat && pickupLng && dropLat && dropLng && window.google) {
-            const service = new window.google.maps.DistanceMatrixService();
-
-            service.getDistanceMatrix(
-                {
-                    origins: [{ lat: parseFloat(pickupLat), lng: parseFloat(pickupLng) }],
-                    destinations: [{ lat: parseFloat(dropLat), lng: parseFloat(dropLng) }],
-                    travelMode: window.google.maps.TravelMode.DRIVING,
-                    unitSystem: window.google.maps.UnitSystem.METRIC,
-                },
-                (response, status) => {
-                    if (status === 'OK') {
-                        const element = response.rows[0].elements[0];
-                        if (element.status === 'OK') {
-                            setFormData(prev => ({
-                                ...prev,
-                                distance: element.distance.text,
-                                estimatedTime: element.duration.text,
-                            }));
-                        }
-                    } else {
-                        console.error('Distance Matrix failed:', status);
-                    }
-                }
-            );
+        if (origin && destination) {
+            triggerRouteDistance(origin, destination);
         }
     };
 
