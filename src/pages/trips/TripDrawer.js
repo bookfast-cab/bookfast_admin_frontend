@@ -613,6 +613,26 @@ const TripDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
                       />
                     </Stack>
 
+                    <Box
+                      sx={{
+                        mt: 2,
+                        p: 2,
+                        backgroundColor: BRAND_COLORS.background,
+                        borderRadius: 1,
+                        border: `1px solid ${BRAND_COLORS.border}`,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Typography variant="body2" color={BRAND_COLORS.textSecondary} fontWeight={500}>
+                        Masked Number
+                      </Typography>
+                      <Typography variant="body2" fontWeight={700} color={BRAND_COLORS.primary}>
+                        {data.masked_number || '—'}
+                      </Typography>
+                    </Box>
+
                     {/* Show cancelled info only if trip is cancelled */}
                     {data.status === 5 && (
                       <Stack

@@ -34,6 +34,7 @@ export const getAllMenuItems = (notificationCount = 0) => [
   { privilege: ['sos', 'dashboard'], title: 'SOS Alerts', icon: AlertOctagon, path: '/sos', roles: ['admin', 'staff'] },
   { privilege: ['global-search'], title: 'Global Search', icon: MapSearch, path: '/global-search', roles: ['admin', 'staff'] },
   { privilege: ['call-tracking'], title: 'Call Tracking', icon: PhoneAndroid, path: '/call-tracking', roles: ['admin', 'staff'] },
+  { privilege: ['call-masking', 'call-tracking'], title: 'Assign Call Masking', icon: PhoneAndroid, path: '/call-masking', roles: ['admin', 'staff'] },
   { privilege: ['website-pageviews'], title: 'Website tracking', icon: Web, path: '/website-pageviews', roles: ['admin', 'staff'] },
   { privilege: ['manual-advance-duty'], title: 'Manual Advance Duty', icon: FileDocumentEdit, path: '/manual-advance-duty', roles: ['admin', 'staff'] },
 
