@@ -50,7 +50,7 @@ const TripListContainer = ({ isFromAdmin, showAddButton, title = "Trips" }) => {
         token = localStorage.getItem('access_token')
     }
     const router = useRouter();
-    const { type, date_type } = router.query;
+    const { type, date_type, trip_id: queryTripId } = router.query;
 
     const handleCloseSnackbar = () => {
         setErrorMessage('')
@@ -195,15 +195,8 @@ const TripListContainer = ({ isFromAdmin, showAddButton, title = "Trips" }) => {
             })
     }
 
-    useEffect(() => {
-        if (!router.isReady) return;
-        getTrips(0);
-    }, [router.isReady, selectedStatus, isFromAdmin, date_type]); // Refetch if view changes
-
-
-
-    const handleSearch = async () => {
-        const query = searchTerm.trim();
+    const searchTripByQuery = async (rawQuery, openDrawerOnMatch = false) => {
+        const query = String(rawQuery || '').trim();
         if (!query) {
             getTrips(0);
 
@@ -234,6 +227,10 @@ const TripListContainer = ({ isFromAdmin, showAddButton, title = "Trips" }) => {
                 setTotalPages(1);
                 setCurrentPage(1);
                 setSuccessMessage('Trip found successfully!');
+                if (openDrawerOnMatch && tripArray.length > 0) {
+                    setSelectedRowData(tripArray[0]);
+                    setDrawerOpen(true);
+                }
             } else {
                 setData([]);
                 setTotalRecords(0);
@@ -246,6 +243,22 @@ const TripListContainer = ({ isFromAdmin, showAddButton, title = "Trips" }) => {
         } finally {
             setIsSearching(false);
         }
+    };
+
+    useEffect(() => {
+        if (!router.isReady) return;
+        if (queryTripId) {
+            const tripQuery = String(queryTripId).trim();
+            setSearchTerm(tripQuery);
+            searchTripByQuery(tripQuery, true);
+
+            return;
+        }
+        getTrips(0);
+    }, [router.isReady, selectedStatus, isFromAdmin, date_type, queryTripId]); // Refetch if view changes
+
+    const handleSearch = async () => {
+        await searchTripByQuery(searchTerm, false);
     };
 
     const handleClearSearch = () => {
@@ -396,6 +409,14 @@ const TripListContainer = ({ isFromAdmin, showAddButton, title = "Trips" }) => {
             field: 'phon', headerName: 'Driver Mob', width: 150,
             renderCell: (params) => (
                 <span>{params.row.driver?.phone_number || ''}</span>
+            )
+        },
+        {
+            field: 'masked_number',
+            headerName: 'Masked Number',
+            width: 155,
+            renderCell: (params) => (
+                <span>{params.row.masked_number || '—'}</span>
             )
         },
 
