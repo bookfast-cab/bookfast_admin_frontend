@@ -20,7 +20,14 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  Divider
+  Divider,
+  Table,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+  TableContainer,
+  Paper
 } from '@mui/material';
 import MuiAlert from '@mui/material/Alert';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -31,17 +38,21 @@ import AddIcCallIcon from '@mui/icons-material/AddIcCall';
 import ClearIcon from '@mui/icons-material/Clear';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
 import SearchIcon from '@mui/icons-material/Search';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import CloseIcon from '@mui/icons-material/Close';
+import HistoryIcon from '@mui/icons-material/History';
+import PlayArrowIcon from '@mui/icons-material/PlayArrow';
+import DownloadIcon from '@mui/icons-material/Download';
+import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import CommonDataTable from 'src/components/CommonDataTable';
 import { formatDate } from 'src/utils/utils';
 import {
   fetchCallMaskingList,
   fetchCallMaskingById,
   assignCallMasking,
-  releaseCallMasking
+  releaseCallMasking,
+  fetchCallMaskingLogs,
+  fetchCallMaskingRecording
 } from 'src/apis/callMaskingApis';
 
 const STATUS_COLOR_MAP = {
@@ -50,6 +61,16 @@ const STATUS_COLOR_MAP = {
   released: 'default',
   expired: 'warning',
   failed: 'error'
+};
+
+const CALL_LOG_STATUS_COLOR_MAP = {
+  completed: 'success',
+  answered: 'info',
+  initiated: 'default',
+  ringing: 'warning',
+  failed: 'error',
+  'no-answer': 'warning',
+  missed: 'error'
 };
 
 const normalizePhone = (value = '') => String(value).replace(/[^\d+]/g, '').trim();
@@ -79,6 +100,19 @@ const CallMaskingPage = () => {
   const [loadingDetailsId, setLoadingDetailsId] = useState(null);
   const [detailsTargetId, setDetailsTargetId] = useState(null);
   const [detailsData, setDetailsData] = useState(null);
+
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [loadingLogsRowId, setLoadingLogsRowId] = useState(null);
+  const [logsContext, setLogsContext] = useState({ session_id: '', masked_number: '', label: 'All Call Logs' });
+  const [callLogs, setCallLogs] = useState([]);
+  const [logsMeta, setLogsMeta] = useState({ total: 0, page: 1, per_page: 20, total_pages: 1 });
+  const [logsStatus, setLogsStatus] = useState('');
+  const [logsDirection, setLogsDirection] = useState('');
+  const [logsPhone, setLogsPhone] = useState('');
+  const [recordingCache, setRecordingCache] = useState({});
+  const [recordingLoadingId, setRecordingLoadingId] = useState(null);
+  const [activeRecording, setActiveRecording] = useState(null);
 
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -256,6 +290,181 @@ const CallMaskingPage = () => {
     }
   };
 
+  const loadCallLogs = async ({
+    page = 1,
+    status = logsStatus,
+    direction = logsDirection,
+    phone = logsPhone,
+    contextOverride = null,
+    openOnSuccess = false
+  } = {}) => {
+    const ctx = contextOverride || logsContext;
+
+    setLogsLoading(true);
+    try {
+      const res = await fetchCallMaskingLogs({
+        page,
+        per_page: 20,
+        ...(ctx.session_id ? { session_id: ctx.session_id } : {}),
+        ...(ctx.masked_number ? { masked_number: ctx.masked_number } : {}),
+        ...(status ? { status } : {}),
+        ...(direction ? { direction } : {}),
+        ...(phone ? { phone } : {})
+      });
+
+      setCallLogs(Array.isArray(res?.data) ? res.data : []);
+      setLogsMeta(
+        res?.meta || {
+          total: Array.isArray(res?.data) ? res.data.length : 0,
+          page,
+          per_page: 20,
+          total_pages: 1
+        }
+      );
+
+      if (openOnSuccess) {
+        setLogsContext(ctx);
+        setActiveRecording(null);
+        setLogsOpen(true);
+      }
+    } catch (err) {
+      showToast('error', err.message || 'Failed to fetch call logs');
+    } finally {
+      setLogsLoading(false);
+    }
+  };
+
+  const handleOpenRowCallLogs = async (row) => {
+    const rowId = row?.id;
+
+    const sessionId = row?.edesy_ref_id || '';
+
+    const contextOverride = {
+      session_id: sessionId,
+      masked_number: sessionId ? '' : row?.virtual_number || row?.masked_number || '',
+      label: row?.trip_id
+        ? `Trip #${row.trip_id}`
+        : row?.virtual_number || row?.customer_number || 'Session'
+    };
+
+    setLoadingLogsRowId(rowId);
+    setLogsStatus('');
+    setLogsDirection('');
+    setLogsPhone('');
+    try {
+      await loadCallLogs({
+        page: 1,
+        status: '',
+        direction: '',
+        phone: '',
+        contextOverride,
+        openOnSuccess: true
+      });
+    } finally {
+      setLoadingLogsRowId(null);
+    }
+  };
+
+  const handleOpenAllCallLogs = async () => {
+    setLoadingLogsRowId('all');
+    setLogsStatus('');
+    setLogsDirection('');
+    setLogsPhone('');
+    try {
+      await loadCallLogs({
+        page: 1,
+        status: '',
+        direction: '',
+        phone: '',
+        contextOverride: { session_id: '', masked_number: '', label: 'All Call Logs' },
+        openOnSuccess: true
+      });
+    } finally {
+      setLoadingLogsRowId(null);
+    }
+  };
+
+  const getOrFetchRecordingUrl = async (callSid) => {
+    if (recordingCache[callSid]) {
+      return recordingCache[callSid];
+    }
+
+    const res = await fetchCallMaskingRecording(callSid);
+    const url = res?.data?.recording_url || res?.data?.url;
+
+    if (!url) {
+      throw new Error('Recording URL not available');
+    }
+
+    setRecordingCache((prev) => ({ ...prev, [callSid]: url }));
+
+    return url;
+  };
+
+  const handlePlayRecording = async (callSid, callMeta = null) => {
+    if (!callSid) return;
+
+    setRecordingLoadingId(`play-${callSid}`);
+    try {
+      const url = await getOrFetchRecordingUrl(callSid);
+
+      setActiveRecording({ callSid, url, callMeta });
+    } catch (err) {
+      const msg =
+        err?.status === 404
+          ? 'No recording available for this call/session'
+          : err.message || 'No recording available for this call/session';
+
+      showToast('error', msg);
+    } finally {
+      setRecordingLoadingId(null);
+    }
+  };
+
+  const handleDownloadRecording = async (callSid) => {
+    if (!callSid) return;
+
+    setRecordingLoadingId(`dl-${callSid}`);
+    try {
+      const url = await getOrFetchRecordingUrl(callSid);
+
+      try {
+        const resp = await fetch(url);
+
+        if (!resp.ok) throw new Error('Download failed');
+        const blob = await resp.blob();
+        const blobUrl = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+
+        link.href = blobUrl;
+        link.download = `recording-${callSid}.mp3`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(blobUrl);
+      } catch (fetchErr) {
+        const link = document.createElement('a');
+
+        link.href = url;
+        link.download = `recording-${callSid}.mp3`;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+    } catch (err) {
+      const msg =
+        err?.status === 404
+          ? 'No recording available for this call/session'
+          : err.message || 'No recording available for this call/session';
+
+      showToast('error', msg);
+    } finally {
+      setRecordingLoadingId(null);
+    }
+  };
+
   const handleRelease = async (id) => {
     setReleasingId(id);
     try {
@@ -364,7 +573,7 @@ const CallMaskingPage = () => {
     },
     {
       field: 'edesy_ref_id',
-      headerName: 'Edesy Ref ID',
+      headerName: 'Ref ID',
       minWidth: 140,
       renderCell: (params) => (
         <Tooltip title={params.value || ''} arrow>
@@ -398,7 +607,8 @@ const CallMaskingPage = () => {
     {
       field: 'actions',
       headerName: 'Action',
-      minWidth: 205,
+      width: 405,
+      minWidth: 405,
       sortable: false,
       renderCell: (params) => {
         const status = String(params.row?.status || '').toLowerCase();
@@ -421,6 +631,22 @@ const CallMaskingPage = () => {
               onClick={() => handleOpenDetails(params.row)}
             >
               {loadingDetailsId === params.row.id ? 'Loading...' : 'Details'}
+            </Button>
+            <Button
+              size="small"
+              color="secondary"
+              variant="outlined"
+              startIcon={
+                loadingLogsRowId === params.row.id ? (
+                  <CircularProgress size={14} color="inherit" />
+                ) : (
+                  <HistoryIcon fontSize="small" />
+                )
+              }
+              disabled={loadingLogsRowId === params.row.id}
+              onClick={() => handleOpenRowCallLogs(params.row)}
+            >
+              {loadingLogsRowId === params.row.id ? 'Wait...' : 'Call Logs / Recording'}
             </Button>
             {isActive && (
               <Button
@@ -450,17 +676,23 @@ const CallMaskingPage = () => {
             <Typography variant="h5" sx={{ fontWeight: 700 }}>
               Assign Call Masking
             </Typography>
-            <Typography variant="body2" color="textSecondary">
-              Assign Edesy virtual call masking numbers, link optional Trip ID, and track assignment history
-            </Typography>
           </div>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
             <Button
               variant="contained"
               startIcon={<AddIcCallIcon />}
               onClick={() => setAssignOpen((prev) => !prev)}
             >
               {assignOpen ? 'Close Assign' : 'Assign'}
+            </Button>
+            <Button
+              variant="outlined"
+              color="secondary"
+              startIcon={loadingLogsRowId === 'all' ? <CircularProgress size={16} /> : <HistoryIcon />}
+              disabled={loadingLogsRowId === 'all'}
+              onClick={handleOpenAllCallLogs}
+            >
+              {loadingLogsRowId === 'all' ? 'Loading...' : 'All Call Logs'}
             </Button>
             <Button
               variant="outlined"
@@ -528,30 +760,48 @@ const CallMaskingPage = () => {
         </Card>
       </Grid>
 
-      <Grid item xs={12}>
-        <Card sx={{ borderRadius: 2, boxShadow: 1 }}>
-          <Box
-            onClick={() => setAssignOpen((prev) => !prev)}
+      <Grid item xs={12} sx={{ pt: assignOpen ? undefined : '0 !important' }}>
+        <Collapse in={assignOpen} unmountOnExit>
+          <Card
             sx={{
-              px: 2.5,
-              py: 1.75,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              cursor: 'pointer',
-              borderBottom: assignOpen ? '1px solid #f0f0f0' : 'none',
-              userSelect: 'none'
+              borderRadius: 2,
+              boxShadow: 2,
+              border: '1px solid',
+              borderColor: 'divider',
+              overflow: 'hidden'
             }}
           >
-            <Typography variant="h6" sx={{ fontWeight: 600 }}>
-              Assign Number via Edesy
-            </Typography>
-            <IconButton size="small" aria-label={assignOpen ? 'Collapse assign section' : 'Expand assign section'}>
-              {assignOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-            </IconButton>
-          </Box>
-          <Collapse in={assignOpen}>
-            <CardContent>
+            <Box
+              sx={{
+                px: 2.5,
+                py: 1.75,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                bgcolor: 'action.hover',
+                borderBottom: '1px solid',
+                borderColor: 'divider'
+              }}
+            >
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                <Avatar sx={{ bgcolor: 'primary.main', color: '#fff', width: 36, height: 36 }}>
+                  <AddIcCallIcon fontSize="small" />
+                </Avatar>
+                <div>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
+                    Assign Number
+                  </Typography>
+                </div>
+              </Box>
+              <IconButton
+                size="small"
+                aria-label="Close assign section"
+                onClick={() => setAssignOpen(false)}
+              >
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </Box>
+            <CardContent sx={{ p: 2.5 }}>
               <Box component="form" onSubmit={handleAssignSubmit}>
                 <Grid container spacing={2} alignItems="center">
                   <Grid item xs={12} sm={6} md={3}>
@@ -580,7 +830,7 @@ const CallMaskingPage = () => {
                     />
                   </Grid>
 
-                  <Grid item xs={12} sm={6} md={2}>
+                  <Grid item xs={12} sm={6} md={3}>
                     <TextField
                       fullWidth
                       size="small"
@@ -591,7 +841,7 @@ const CallMaskingPage = () => {
                     />
                   </Grid>
 
-                  <Grid item xs={12} sm={6} md={2}>
+                  <Grid item xs={12} sm={6} md={3}>
                     <TextField
                       fullWidth
                       size="small"
@@ -603,20 +853,7 @@ const CallMaskingPage = () => {
                     />
                   </Grid>
 
-                  <Grid item xs={12} md={2}>
-                    <Button
-                      fullWidth
-                      type="submit"
-                      variant="contained"
-                      disabled={assigning}
-                      startIcon={assigning ? <CircularProgress size={16} color="inherit" /> : <AddIcCallIcon />}
-                      sx={{ height: 40 }}
-                    >
-                      {assigning ? 'Assigning...' : 'Assign'}
-                    </Button>
-                  </Grid>
-
-                  <Grid item xs={12}>
+                  <Grid item xs={12} md={9}>
                     <TextField
                       fullWidth
                       size="small"
@@ -626,11 +863,24 @@ const CallMaskingPage = () => {
                       onChange={(e) => setRemarks(e.target.value)}
                     />
                   </Grid>
+
+                  <Grid item xs={12} md={3}>
+                    <Button
+                      fullWidth
+                      type="submit"
+                      variant="contained"
+                      disabled={assigning}
+                      startIcon={assigning ? <CircularProgress size={16} color="inherit" /> : <AddIcCallIcon />}
+                      sx={{ height: 40, fontWeight: 600 }}
+                    >
+                      {assigning ? 'Assigning...' : 'Assign Number'}
+                    </Button>
+                  </Grid>
                 </Grid>
               </Box>
             </CardContent>
-          </Collapse>
-        </Card>
+          </Card>
+        </Collapse>
       </Grid>
 
       <Grid item xs={12}>
@@ -873,6 +1123,343 @@ const CallMaskingPage = () => {
               </>
             );
           })()}
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={logsOpen}
+        onClose={() => {
+          setLogsOpen(false);
+          setActiveRecording(null);
+        }}
+        maxWidth="lg"
+        fullWidth
+      >
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pr: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+              Call Logs
+            </Typography>
+            <Chip size="small" label={logsContext.label} color="primary" variant="outlined" />
+            <Typography variant="caption" color="textSecondary">
+              Total: {logsMeta?.total ?? callLogs.length}
+            </Typography>
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={logsLoading ? <CircularProgress size={14} /> : <RefreshIcon />}
+              disabled={logsLoading}
+              onClick={() => loadCallLogs({ page: logsMeta?.page || 1 })}
+            >
+              Refresh
+            </Button>
+            <IconButton
+              size="small"
+              onClick={() => {
+                setLogsOpen(false);
+                setActiveRecording(null);
+              }}
+            >
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </Box>
+        </DialogTitle>
+        <Divider />
+        <DialogContent>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, mb: 2 }}>
+            <TextField
+              select
+              size="small"
+              label="Status"
+              value={logsStatus}
+              onChange={(e) => {
+                const next = e.target.value;
+
+                setLogsStatus(next);
+                loadCallLogs({ page: 1, status: next });
+              }}
+              sx={{ minWidth: 145 }}
+            >
+              <MenuItem value="">All</MenuItem>
+              <MenuItem value="initiated">Initiated</MenuItem>
+              <MenuItem value="ringing">Ringing</MenuItem>
+              <MenuItem value="answered">Answered</MenuItem>
+              <MenuItem value="completed">Completed</MenuItem>
+              <MenuItem value="failed">Failed</MenuItem>
+              <MenuItem value="no-answer">No Answer</MenuItem>
+              <MenuItem value="missed">Missed</MenuItem>
+            </TextField>
+
+            <TextField
+              select
+              size="small"
+              label="Direction"
+              value={logsDirection}
+              onChange={(e) => {
+                const next = e.target.value;
+
+                setLogsDirection(next);
+                loadCallLogs({ page: 1, direction: next });
+              }}
+              sx={{ minWidth: 155 }}
+            >
+              <MenuItem value="">All</MenuItem>
+              <MenuItem value="a_to_b">A to B</MenuItem>
+              <MenuItem value="b_to_a">B to A</MenuItem>
+              <MenuItem value="click_to_call">Click to Call</MenuItem>
+              <MenuItem value="extension">Extension</MenuItem>
+            </TextField>
+
+            <TextField
+              size="small"
+              label="Phone"
+              placeholder="Party A / B digits"
+              value={logsPhone}
+              onChange={(e) => setLogsPhone(e.target.value.replace(/\D/g, ''))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  loadCallLogs({ page: 1 });
+                }
+              }}
+              inputProps={{ inputMode: 'numeric', maxLength: 15 }}
+              sx={{ minWidth: 180 }}
+            />
+
+            <Button
+              variant="contained"
+              size="small"
+              startIcon={<SearchIcon />}
+              disabled={logsLoading}
+              onClick={() => loadCallLogs({ page: 1 })}
+              sx={{ height: 40 }}
+            >
+              Search
+            </Button>
+
+            {(logsStatus || logsDirection || logsPhone) && (
+              <Button
+                size="small"
+                color="inherit"
+                startIcon={<ClearIcon />}
+                onClick={() => {
+                  setLogsStatus('');
+                  setLogsDirection('');
+                  setLogsPhone('');
+                  loadCallLogs({ page: 1, status: '', direction: '', phone: '' });
+                }}
+              >
+                Clear
+              </Button>
+            )}
+          </Box>
+
+          {activeRecording && (
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                mb: 2,
+                borderColor: 'primary.main',
+                bgcolor: 'rgba(25, 118, 210, 0.04)',
+                borderRadius: 2
+              }}
+            >
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1, gap: 1 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                  <Avatar sx={{ bgcolor: 'primary.main', color: '#fff', width: 28, height: 28 }}>
+                    <VolumeUpIcon fontSize="small" />
+                  </Avatar>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                    {activeRecording.callMeta?.caller_number
+                      ? `${activeRecording.callMeta.caller_number} → ${activeRecording.callMeta.target_number || '-'}`
+                      : 'Call Recording'}
+                  </Typography>
+                  <Chip size="small" label={activeRecording.callSid} variant="outlined" />
+                </Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <Tooltip title="Download Recording" arrow>
+                    <span>
+                      <IconButton
+                        size="small"
+                        color="success"
+                        disabled={recordingLoadingId === `dl-${activeRecording.callSid}`}
+                        onClick={() => handleDownloadRecording(activeRecording.callSid)}
+                      >
+                        {recordingLoadingId === `dl-${activeRecording.callSid}` ? (
+                          <CircularProgress size={16} color="inherit" />
+                        ) : (
+                          <DownloadIcon fontSize="small" />
+                        )}
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  <Tooltip title="Close Player" arrow>
+                    <IconButton size="small" onClick={() => setActiveRecording(null)}>
+                      <CloseIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                </Box>
+              </Box>
+              <audio
+                key={activeRecording.url}
+                controls
+                autoPlay
+                src={activeRecording.url}
+                style={{ width: '100%', height: 40 }}
+              />
+            </Paper>
+          )}
+
+          <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 420 }}>
+            <Table size="small" stickyHeader>
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ fontWeight: 700 }}>Caller Number</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Target Number</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Masked Number</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Direction</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Duration</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Price</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Started At</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }} align="center">
+                    Recording
+                  </TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {logsLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={9} align="center" sx={{ py: 4 }}>
+                      <CircularProgress size={28} />
+                    </TableCell>
+                  </TableRow>
+                ) : callLogs.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={9} align="center" sx={{ py: 4 }}>
+                      <Typography variant="body2" color="textSecondary">
+                        No call logs found
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  callLogs.map((call) => {
+                    const callStatus = String(call.status || '').toLowerCase();
+
+                    const callSid = call.jambonz_call_sid || call.id;
+                    const isPlaying = activeRecording?.callSid === callSid;
+
+                    return (
+                      <TableRow
+                        key={callSid}
+                        hover
+                        selected={isPlaying}
+                        sx={isPlaying ? { bgcolor: 'rgba(25, 118, 210, 0.06)' } : undefined}
+                      >
+                        <TableCell>{call.caller_number || '-'}</TableCell>
+                        <TableCell>{call.target_number || '-'}</TableCell>
+                        <TableCell sx={{ fontWeight: 600 }}>{call.masked_number || '-'}</TableCell>
+                        <TableCell>{call.direction || '-'}</TableCell>
+                        <TableCell>
+                          <Chip
+                            size="small"
+                            label={callStatus ? callStatus.toUpperCase() : '-'}
+                            color={CALL_LOG_STATUS_COLOR_MAP[callStatus] || 'default'}
+                            sx={{ fontWeight: 600 }}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          {call.duration_sec !== undefined && call.duration_sec !== null
+                            ? `${call.duration_sec} sec`
+                            : '-'}
+                        </TableCell>
+                        <TableCell>
+                          {call.price !== undefined && call.price !== null ? call.price : '-'}
+                        </TableCell>
+                        <TableCell>{formatSafeDateTime(call.started_at)}</TableCell>
+                        <TableCell align="center">
+                          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                            <Tooltip title="Play Recording" arrow>
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  color={isPlaying ? 'secondary' : 'primary'}
+                                  disabled={recordingLoadingId === `play-${callSid}`}
+                                  onClick={() =>
+                                    handlePlayRecording(callSid, {
+                                      caller_number: call.caller_number,
+                                      target_number: call.target_number
+                                    })
+                                  }
+                                >
+                                  {recordingLoadingId === `play-${callSid}` ? (
+                                    <CircularProgress size={16} color="inherit" />
+                                  ) : (
+                                    <PlayArrowIcon fontSize="small" />
+                                  )}
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                            <Tooltip title="Download Recording" arrow>
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  color="success"
+                                  disabled={recordingLoadingId === `dl-${callSid}`}
+                                  onClick={() => handleDownloadRecording(callSid)}
+                                >
+                                  {recordingLoadingId === `dl-${callSid}` ? (
+                                    <CircularProgress size={16} color="inherit" />
+                                  ) : (
+                                    <DownloadIcon fontSize="small" />
+                                  )}
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          </Box>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </DialogContent>
+        <Divider />
+        <DialogActions sx={{ px: 3, py: 1.5, justifyContent: 'space-between' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Button
+              size="small"
+              variant="outlined"
+              disabled={logsLoading || (logsMeta?.page || 1) <= 1}
+              onClick={() => loadCallLogs({ page: Math.max(1, (logsMeta?.page || 1) - 1) })}
+            >
+              Prev
+            </Button>
+            <Typography variant="body2" color="textSecondary">
+              Page {logsMeta?.page || 1} of {logsMeta?.total_pages || 1}
+            </Typography>
+            <Button
+              size="small"
+              variant="outlined"
+              disabled={logsLoading || (logsMeta?.page || 1) >= (logsMeta?.total_pages || 1)}
+              onClick={() => loadCallLogs({ page: (logsMeta?.page || 1) + 1 })}
+            >
+              Next
+            </Button>
+          </Box>
+          <Button
+            variant="contained"
+            onClick={() => {
+              setLogsOpen(false);
+              setActiveRecording(null);
+            }}
+          >
+            Close
+          </Button>
         </DialogActions>
       </Dialog>
 
