@@ -40,7 +40,12 @@ const parseJsonResponse = async (response, fallbackErrorMessage) => {
   }
 
   if (!response.ok || (result && result.success === false)) {
-    throw new Error(result?.message || fallbackErrorMessage || `Request failed (${response.status})`);
+    const error = new Error(
+      result?.message || result?.error?.message || fallbackErrorMessage || `Request failed (${response.status})`
+    );
+
+    error.status = response.status;
+    throw error;
   }
 
   return result;
@@ -92,5 +97,32 @@ export const releaseCallMasking = async (id) => {
   });
 
   return parseJsonResponse(response, 'Failed to release call masking number');
+};
+
+export const fetchCallMaskingLogs = async (params = {}) => {
+  const headers = await getAuthHeaders(true);
+  const query = buildQueryString(params);
+  const url = `${BASE_URL}/admin/call-masking/call-logs${query ? `?${query}` : ''}`;
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers
+  });
+
+  return parseJsonResponse(response, 'Failed to fetch call masking logs');
+};
+
+export const fetchCallMaskingRecording = async (callSid) => {
+  const headers = await getAuthHeaders(true);
+
+  const response = await fetch(
+    `${BASE_URL}/admin/call-masking/calls/${encodeURIComponent(callSid)}/recording`,
+    {
+      method: 'GET',
+      headers
+    }
+  );
+
+  return parseJsonResponse(response, 'Failed to fetch call recording');
 };
 
