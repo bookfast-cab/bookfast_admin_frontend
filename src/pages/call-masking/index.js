@@ -75,6 +75,18 @@ const CALL_LOG_STATUS_COLOR_MAP = {
 
 const normalizePhone = (value = '') => String(value).replace(/[^\d+]/g, '').trim();
 
+const formatMaskedDisplayNumber = (value) => {
+  if (!value) return '-';
+
+  const digits = String(value).replace(/\D/g, '');
+
+  if (!digits) return String(value).trim();
+  if (digits.startsWith('91') && digits.length >= 12) return `0${digits.slice(2)}`;
+  if (digits.startsWith('0') && digits.length >= 11) return digits;
+
+  return `0${digits}`;
+};
+
 const formatSafeDateTime = (value) => {
   if (!value) return '-';
 
@@ -513,7 +525,7 @@ const CallMaskingPage = () => {
       flex: 1,
       renderCell: (params) => (
         <Typography variant="body2" sx={{ fontWeight: 700, color: 'primary.main' }}>
-          {params.value || params.row?.masked_number || '-'}
+          {formatMaskedDisplayNumber(params.value || params.row?.masked_number)}
         </Typography>
       )
     },
@@ -1040,7 +1052,10 @@ const CallMaskingPage = () => {
 
               const items = [
                 { label: 'Session ID', value: live.session_id || dbRow.edesy_ref_id || '-' },
-                { label: 'Virtual / Masked Number', value: live.virtual_number || dbRow.virtual_number || '-' },
+                {
+                  label: 'Virtual / Masked Number',
+                  value: formatMaskedDisplayNumber(live.virtual_number || dbRow.virtual_number)
+                },
                 {
                   label: 'Status',
                   value: (
