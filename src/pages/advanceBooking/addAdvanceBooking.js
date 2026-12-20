@@ -66,6 +66,7 @@ const AddAdvanceBooking = () => {
     const [submitting, setSubmitting] = useState(false);
     const geocodedDutyRef = useRef(false);
     const preloadedDistanceRef = useRef(false);
+    const baseRouteRef = useRef(null);
     const distanceLookupRef = useRef(null);
 
     if (!distanceLookupRef.current) {
@@ -79,19 +80,49 @@ const AddAdvanceBooking = () => {
 
         distanceLookupRef.current.trigger(origin, destination, {
             onSuccess: (data) => {
+                const distanceMeters = Number(data?.distance?.value);
                 const distanceText = formatDistanceText(data?.distance);
+                const durationSeconds = Number(data?.duration?.value);
                 const durationText = formatDurationText(data?.duration);
-                const durationSeconds = data?.duration?.value;
 
-                setFormData((prev) => ({
-                    ...prev,
-                    distance: distanceText || prev.distance,
-                    estimatedTime: durationText || prev.estimatedTime,
-                    enddate:
-                        prev.date && (durationText || Number.isFinite(Number(durationSeconds)))
-                            ? computeEndDateFromDuration(prev.date, durationText, durationSeconds)
-                            : prev.enddate,
-                }));
+                baseRouteRef.current = {
+                    distanceMeters: Number.isFinite(distanceMeters) ? distanceMeters : null,
+                    distanceText,
+                    durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : null,
+                    durationText,
+                };
+
+                setFormData((prev) => {
+                    const isRoundTrip = String(prev.duty_type || '').trim().toLowerCase() === 'round trip';
+                    const multiplier = isRoundTrip ? 2 : 1;
+
+                    const scaledDistance =
+                        Number.isFinite(distanceMeters) && distanceMeters > 0
+                            ? formatDistanceText({ value: distanceMeters * multiplier })
+                            : distanceText;
+
+                    const scaledDurationSec =
+                        Number.isFinite(durationSeconds) && durationSeconds > 0
+                            ? durationSeconds * multiplier
+                            : null;
+
+                    const scaledDurationText =
+                        scaledDurationSec !== null
+                            ? formatDurationText({ value: scaledDurationSec })
+                            : durationText;
+
+                    return {
+                        ...prev,
+                        distance: scaledDistance || prev.distance,
+                        estimatedTime: scaledDurationText || prev.estimatedTime,
+                        enddate:
+                            isRoundTrip && prev.return_date
+                                ? `${prev.return_date}T23:59`
+                                : prev.date && (scaledDurationText || scaledDurationSec !== null)
+                                  ? computeEndDateFromDuration(prev.date, scaledDurationText, scaledDurationSec)
+                                  : prev.enddate,
+                    };
+                });
             },
             onError: (err) => {
                 console.error('Route distance error:', err);
@@ -141,7 +172,11 @@ const AddAdvanceBooking = () => {
         
         // Agent fields
         agent_name: '',
-        agent_company: ''
+        agent_company: '',
+
+        // Trip type & round trip fields
+        duty_type: 'One Way',
+        return_date: ''
     });
 
     const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null;
@@ -177,6 +212,8 @@ const AddAdvanceBooking = () => {
                     mobileNumber: mobileValue || prev.mobileNumber,
                     date: formattedDate || prev.date,
                     agent_name: agentNameValue || prev.agent_name,
+                    duty_type: duty.trip_type || prev.duty_type || 'One Way',
+                    return_date: duty.return_date ? String(duty.return_date).slice(0, 10) : prev.return_date,
                 }));
 
                 setManualDutyLoaded(true);
@@ -315,10 +352,54 @@ const AddAdvanceBooking = () => {
       [name]: type === 'checkbox' ? checked : value,
     };
 
+    if (name === 'return_date') {
+      if (value && String(updatedData.duty_type || '').trim().toLowerCase() === 'round trip') {
+        updatedData.enddate = `${value}T23:59`;
+      } else if (updatedData.date && updatedData.estimatedTime) {
+        updatedData.enddate = calculateEndDate(updatedData.date, updatedData.estimatedTime);
+      }
+    }
+
+    if (name === 'duty_type') {
+      const nextIsRoundTrip = String(value || '').trim().toLowerCase() === 'round trip';
+
+      if (!nextIsRoundTrip) {
+        updatedData.return_date = '';
+      }
+
+      if (baseRouteRef.current) {
+        const multiplier = nextIsRoundTrip ? 2 : 1;
+        const { distanceMeters, distanceText, durationSeconds, durationText } = baseRouteRef.current;
+
+        if (Number.isFinite(distanceMeters) && distanceMeters > 0) {
+          updatedData.distance = formatDistanceText({ value: distanceMeters * multiplier });
+        } else if (distanceText) {
+          updatedData.distance = distanceText;
+        }
+
+        if (Number.isFinite(durationSeconds) && durationSeconds > 0) {
+          const scaledDurSec = durationSeconds * multiplier;
+          const scaledDurText = formatDurationText({ value: scaledDurSec });
+
+          updatedData.estimatedTime = scaledDurText;
+          if (nextIsRoundTrip && updatedData.return_date) {
+            updatedData.enddate = `${updatedData.return_date}T23:59`;
+          } else if (updatedData.date) {
+            updatedData.enddate = computeEndDateFromDuration(updatedData.date, scaledDurText, scaledDurSec);
+          }
+        } else if (durationText) {
+          updatedData.estimatedTime = durationText;
+        }
+      } else if (nextIsRoundTrip && updatedData.return_date) {
+        updatedData.enddate = `${updatedData.return_date}T23:59`;
+      }
+    }
+
     if (
       (name === 'date' || name === 'estimatedTime') &&
       updatedData.date &&
-      updatedData.estimatedTime
+      updatedData.estimatedTime &&
+      !(String(updatedData.duty_type || '').trim().toLowerCase() === 'round trip' && updatedData.return_date)
     ) {
       updatedData.enddate = calculateEndDate(updatedData.date, updatedData.estimatedTime);
     }
@@ -352,8 +433,12 @@ const AddAdvanceBooking = () => {
         setSubmitting(true);
 
         try {
+            const isRoundTripPayload = String(formData.duty_type || '').trim().toLowerCase() === 'round trip';
+
             const payload = {
                 ...formData,
+                duty_type: formData.duty_type || 'One Way',
+                return_date: isRoundTripPayload ? formData.return_date || null : null,
                 message: appendAdvanceDutyDisclaimer(formData.message),
                 ...(manualDutyId ? { manual_duty_id: Number(manualDutyId) || manualDutyId } : {}),
             };
@@ -445,14 +530,14 @@ const AddAdvanceBooking = () => {
         }
     }, []);
 
-    const renderLocationField = (fieldName, label, autocompleteInstance, setAutocompleteInstance) => {
+    const renderLocationField = (fieldName, label, autocompleteInstance, setAutocompleteInstance, isRequired = true) => {
         const textField = (
             <TextField
                 label={label}
                 name={fieldName}
                 value={formData[fieldName]}
                 onChange={handleChange}
-                required
+                required={isRequired}
                 fullWidth
             />
         );
@@ -552,11 +637,53 @@ const AddAdvanceBooking = () => {
 
                         <Box sx={{ mt: 2 }}>
                             <Grid container spacing={2}>
+                                <Grid item xs={12} md={4}>
+                                    <FormControl fullWidth>
+                                        <InputLabel id="duty-type-label">Trip Type</InputLabel>
+                                        <Select
+                                            labelId="duty-type-label"
+                                            label="Trip Type"
+                                            name="duty_type"
+                                            value={formData.duty_type || 'One Way'}
+                                            onChange={handleChange}
+                                        >
+                                            <MenuItem value="One Way">One Way</MenuItem>
+                                            <MenuItem value="Round Trip">Round Trip</MenuItem>
+                                        </Select>
+                                    </FormControl>
+                                </Grid>
+
+                                {String(formData.duty_type || '').trim().toLowerCase() === 'round trip' && (
+                                    <Grid item xs={12} md={4}>
+                                        <TextField
+                                            label="Return Date"
+                                            name="return_date"
+                                            type="date"
+                                            value={formData.return_date}
+                                            onChange={handleChange}
+                                            fullWidth
+                                            InputLabelProps={{ shrink: true }}
+                                            inputProps={{ min: formData.date ? formData.date.slice(0, 10) : undefined }}
+                                        />
+                                    </Grid>
+                                )}
+                            </Grid>
+                        </Box>
+
+                        <Box sx={{ mt: 2 }}>
+                            <Grid container spacing={2}>
                                 <Grid item xs={12} md={3}>
                                     {renderLocationField('pickup', 'Pickup Location', pickupRef, setPickupRef)}
                                 </Grid>
                                 <Grid item xs={12} md={3}>
-                                    {renderLocationField('drop', 'Drop Location', dropRef, setDropRef)}
+                                    {renderLocationField(
+                                        'drop',
+                                        String(formData.duty_type || '').trim().toLowerCase() === 'round trip'
+                                            ? 'Stop Point'
+                                            : 'Drop Location',
+                                        dropRef,
+                                        setDropRef
+                                    )}
                                 </Grid>
                                 <Grid item xs={12} md={3}>
                                     <TextField
