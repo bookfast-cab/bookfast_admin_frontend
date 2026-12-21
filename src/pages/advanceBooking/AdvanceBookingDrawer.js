@@ -630,14 +630,8 @@ const AdvanceBookingDrawer = ({ open, onClose, data = {}, onCancelClick }) => {
                   {/* Address Information */}
                   <Grid item xs={12}>
                     <InfoRow label="Pickup Address" value={data.pickup_address} />
-                    <InfoRow
-                      label={
-                        String(data.duty_type || '').trim().toLowerCase() === 'round trip'
-                          ? 'Stop Point'
-                          : 'Drop Address'
-                      }
-                      value={data.drop_address}
-                    />
+                    {data.stop_point && <InfoRow label="Stop Location" value={data.stop_point} />}
+                    <InfoRow label="Drop Address" value={data.drop_address} />
                   </Grid>
 
                   {/* Trip Details Grid */}
