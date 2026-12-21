@@ -635,15 +635,15 @@ const CallMaskingPage = () => {
     {
       field: 'actions',
       headerName: 'Action',
-      width: 405,
-      minWidth: 405,
+      width: 470,
+      minWidth: 470,
       sortable: false,
       renderCell: (params) => {
         const status = String(params.row?.status || '').toLowerCase();
         const isActive = status === 'active';
 
         return (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap' }}>
             <Button
               size="small"
               color="info"
@@ -657,6 +657,7 @@ const CallMaskingPage = () => {
               }
               disabled={loadingDetailsId === params.row.id}
               onClick={() => handleOpenDetails(params.row)}
+              sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
             >
               {loadingDetailsId === params.row.id ? 'Loading...' : 'Details'}
             </Button>
@@ -673,6 +674,7 @@ const CallMaskingPage = () => {
               }
               disabled={loadingLogsRowId === params.row.id}
               onClick={() => handleOpenRowCallLogs(params.row)}
+              sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
             >
               {loadingLogsRowId === params.row.id ? 'Wait...' : 'Call Logs / Recording'}
             </Button>
@@ -684,6 +686,7 @@ const CallMaskingPage = () => {
                 startIcon={<LinkOffIcon fontSize="small" />}
                 disabled={releasingId === params.row.id}
                 onClick={() => handleRelease(params.row.id)}
+                sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
               >
                 {releasingId === params.row.id ? 'Wait...' : 'Release'}
               </Button>
