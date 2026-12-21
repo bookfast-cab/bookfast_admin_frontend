@@ -263,3 +263,70 @@ export const createDebouncedDistanceLookup = (delayMs = 250) => {
 
   return { trigger, cancel };
 };
+
+export const fetchTripRouteEstimate = async ({
+  origin,
+  destination,
+  stop = '',
+  isRoundTrip = false,
+  signal,
+}) => {
+  const cleanOrigin = buildDistanceLocationParam(origin);
+  const cleanDestination = buildDistanceLocationParam(destination);
+  const cleanStop = isRoundTrip ? buildDistanceLocationParam(stop) : '';
+
+  if (!cleanOrigin || !cleanDestination) {
+    return null;
+  }
+
+  if (isRoundTrip && cleanStop) {
+    const [leg1, leg2] = await Promise.all([
+      fetchRouteDistance(cleanOrigin, cleanStop, { signal }),
+      fetchRouteDistance(cleanStop, cleanDestination, { signal }),
+    ]);
+
+    const d1 = Number(leg1?.distance?.value) || 0;
+    const d2 = Number(leg2?.distance?.value) || 0;
+    const t1 = Number(leg1?.duration?.value) || 0;
+    const t2 = Number(leg2?.duration?.value) || 0;
+
+    const totalDistanceMeters = d1 + d2;
+    const totalDurationSeconds = t1 + t2;
+
+    return {
+      distanceMeters: totalDistanceMeters,
+      durationSeconds: totalDurationSeconds,
+      distanceText: formatDistanceText({ value: totalDistanceMeters }),
+      durationText: formatDurationText({ value: totalDurationSeconds }),
+    };
+  }
+
+  const singleLeg = await fetchRouteDistance(cleanOrigin, cleanDestination, { signal });
+
+  if (!singleLeg) {
+    return null;
+  }
+
+  const multiplier = isRoundTrip ? 2 : 1;
+  const rawDistance = Number(singleLeg?.distance?.value);
+  const rawDuration = Number(singleLeg?.duration?.value);
+
+  const totalDistanceMeters =
+    Number.isFinite(rawDistance) && rawDistance > 0 ? rawDistance * multiplier : null;
+
+  const totalDurationSeconds =
+    Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration * multiplier : null;
+
+  return {
+    distanceMeters: totalDistanceMeters,
+    durationSeconds: totalDurationSeconds,
+    distanceText:
+      totalDistanceMeters !== null
+        ? formatDistanceText({ value: totalDistanceMeters })
+        : formatDistanceText(singleLeg?.distance),
+    durationText:
+      totalDurationSeconds !== null
+        ? formatDurationText({ value: totalDurationSeconds })
+        : formatDurationText(singleLeg?.duration),
+  };
+};

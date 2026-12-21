@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/router';
 import {
   Grid,
   Card,
@@ -97,13 +96,23 @@ const formatSafeDateTime = (value) => {
   return formatDate(value).trim();
 };
 
+const getMinDateTimeLocal = () => {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mi = String(now.getMinutes()).padStart(2, '0');
+
+  return `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
+};
+
 const CallMaskingPage = () => {
-  const router = useRouter();
   const [assignOpen, setAssignOpen] = useState(false);
   const [customerNumber, setCustomerNumber] = useState('');
   const [driverNumber, setDriverNumber] = useState('');
   const [tripId, setTripId] = useState('');
-  const [expiryMinutes, setExpiryMinutes] = useState('');
+  const [expiryDateTime, setExpiryDateTime] = useState('');
   const [remarks, setRemarks] = useState('');
   const [assigning, setAssigning] = useState(false);
 
@@ -209,7 +218,7 @@ const CallMaskingPage = () => {
     const cleanCustomer = normalizePhone(customerNumber);
     const cleanDriver = normalizePhone(driverNumber);
     const cleanTripId = tripId.trim();
-    const cleanExpiry = expiryMinutes.trim();
+    const cleanExpiryDateTime = expiryDateTime.trim();
 
     if (!cleanCustomer || cleanCustomer.length < 10) {
       showToast('error', 'Please enter a valid Customer Number (at least 10 digits)');
@@ -223,16 +232,33 @@ const CallMaskingPage = () => {
       return;
     }
 
-    let parsedExpiry = null;
+    let expiryAtIso = null;
 
-    if (cleanExpiry !== '') {
-      parsedExpiry = Number.parseInt(cleanExpiry, 10);
+    if (cleanExpiryDateTime !== '') {
+      const targetDate = new Date(cleanExpiryDateTime);
+      const targetMs = targetDate.getTime();
 
-      if (!Number.isInteger(parsedExpiry) || parsedExpiry < 1 || parsedExpiry > 43200) {
-        showToast('error', 'Expiry minutes must be an integer between 1 and 43200');
+      if (Number.isNaN(targetMs)) {
+        showToast('error', 'Please select a valid Expiry Date & Time');
 
         return;
       }
+
+      const diffMs = targetMs - Date.now();
+
+      if (diffMs <= 0) {
+        showToast('error', 'Expiry Date & Time must be in the future');
+
+        return;
+      }
+
+      if (diffMs > 43200 * 60000) {
+        showToast('error', 'Expiry Date & Time cannot be more than 30 days in the future');
+
+        return;
+      }
+
+      expiryAtIso = targetDate.toISOString();
     }
 
     setAssigning(true);
@@ -241,7 +267,7 @@ const CallMaskingPage = () => {
         customer_number: cleanCustomer,
         driver_number: cleanDriver,
         ...(cleanTripId ? { trip_id: cleanTripId } : {}),
-        ...(parsedExpiry !== null ? { expiry_minutes: parsedExpiry } : {}),
+        ...(expiryAtIso ? { expiry_at: expiryAtIso } : {}),
         ...(remarks.trim() ? { remarks: remarks.trim() } : {})
       };
 
@@ -251,7 +277,7 @@ const CallMaskingPage = () => {
       setCustomerNumber('');
       setDriverNumber('');
       setTripId('');
-      setExpiryMinutes('');
+      setExpiryDateTime('');
       setRemarks('');
       await loadCallMaskingList(1, perPage);
     } catch (err) {
@@ -549,17 +575,7 @@ const CallMaskingPage = () => {
       minWidth: 110,
       renderCell: (params) =>
         params.value ? (
-          <Tooltip title="Open in Trips" arrow>
-            <Chip
-              label={`#${params.value}`}
-              size="small"
-              color="info"
-              variant="outlined"
-              clickable
-              onClick={() => router.push(`/trips?trip_id=${encodeURIComponent(params.value)}`)}
-              sx={{ cursor: 'pointer', fontWeight: 600 }}
-            />
-          </Tooltip>
+          <Chip label={`#${params.value}`} size="small" color="info" variant="outlined" sx={{ fontWeight: 600 }} />
         ) : (
           <Typography variant="body2" color="textSecondary">
             -
@@ -857,11 +873,12 @@ const CallMaskingPage = () => {
                     <TextField
                       fullWidth
                       size="small"
-                      label="Expiry Mins (Optional)"
-                      placeholder="1 - 43200"
-                      value={expiryMinutes}
-                      onChange={(e) => setExpiryMinutes(e.target.value.replace(/\D/g, ''))}
-                      inputProps={{ inputMode: 'numeric', pattern: '[0-9]*', maxLength: 5 }}
+                      type="datetime-local"
+                      label="Expiry Date & Time (Optional)"
+                      value={expiryDateTime}
+                      onChange={(e) => setExpiryDateTime(e.target.value)}
+                      InputLabelProps={{ shrink: true }}
+                      inputProps={{ min: getMinDateTimeLocal() }}
                     />
                   </Grid>
 
