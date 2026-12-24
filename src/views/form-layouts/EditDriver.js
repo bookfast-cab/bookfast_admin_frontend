@@ -604,7 +604,8 @@ const EditDriverDetails = () => {
                 const file = selectedFiles[imageName];
                 const previewUrl = file ? URL.createObjectURL(file) : cacheBustedUrl;
                 const isPdf = imageName?.toLowerCase().endsWith('.pdf');
-                let displayName = imageName.replace(/\.(jpg|jpeg|png|pdf|webp|pdf)$/i, '').replace(/([A-Z])/g, ' $1').trim()
+                const baseImageName = imageName.replace(/\.(jpg|jpeg|png|webp|pdf)$/i, '');
+                let displayName = baseImageName.replace(/([A-Z])/g, ' $1').trim()
 
                 return (
                     <TableRow key={index}>
@@ -722,10 +723,10 @@ const EditDriverDetails = () => {
                         <TableCell>
                             <Select
                                 fullWidth
-                                value={approvalStatus[imageName.replace('.jpg', '')] || 2}
+                                value={approvalStatus[baseImageName] || 2}
                                 displayEmpty
                                 sx={{ mt: 2 }}
-                                onChange={(e) => handleApprovalChange(imageName.replace('.jpg', ''), e.target.value)}
+                                onChange={(e) => handleApprovalChange(baseImageName, e.target.value)}
                             >
                                 <MenuItem value="">Select</MenuItem>
                                 <MenuItem value={1}>Approved</MenuItem>
