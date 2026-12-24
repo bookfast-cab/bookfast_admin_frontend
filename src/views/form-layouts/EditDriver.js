@@ -604,7 +604,7 @@ const EditDriverDetails = () => {
                 const file = selectedFiles[imageName];
                 const previewUrl = file ? URL.createObjectURL(file) : cacheBustedUrl;
                 const isPdf = imageName?.toLowerCase().endsWith('.pdf');
-                let displayName = imageName.replace(/\.(jpg|jpeg|png|pdf)$/i, '').replace(/([A-Z])/g, ' $1').trim()
+                let displayName = imageName.replace(/\.(jpg|jpeg|png|pdf|webp|pdf)$/i, '').replace(/([A-Z])/g, ' $1').trim()
 
                 return (
                     <TableRow key={index}>
