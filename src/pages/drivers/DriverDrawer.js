@@ -27,7 +27,11 @@ import {
   Switch,
   TextField,
   CircularProgress,
-  InputAdornment
+  InputAdornment,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem
 } from '@mui/material';
 import axios from 'axios';
 import CloseIcon from '@mui/icons-material/Close';
@@ -48,6 +52,8 @@ import PendingIcon from '@mui/icons-material/Pending';
 import CancelIcon from '@mui/icons-material/Cancel';
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
+import EditIcon from '@mui/icons-material/Edit';
+import CloudUploadIcon from '@mui/icons-material/CloudUpload';
 import ToastMessage from 'src/components/ToastMessage';
 import AddMembershipDialog from '../drivers-membership/AddMembershipDialog';
 import { Person, Smartphone } from '@mui/icons-material';
@@ -68,6 +74,14 @@ const BRAND_COLORS = {
   border: '#e2e8f0',       // Light border
   accent: '#8b5cf6',       // Soft purple
 };
+
+const VEHICLE_IMAGE_FIELDS = [
+  { key: 'rcFrontImage', label: 'RC Front' },
+  { key: 'rcBackImage', label: 'RC Back' },
+  { key: 'vehicleFrontImage', label: 'Vehicle Front' },
+  { key: 'insuranceImage', label: 'Insurance' },
+  { key: 'affidavitImage', label: 'Affidavit' },
+];
 
 const InfoRow = ({ label, value, icon = null, highlight = false }) => (
   <Grid container spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
@@ -256,6 +270,176 @@ useEffect(()=>{
 
 const [actionDialog, setActionDialog] = useState({ open: false, vehicleId: null, status: '' });
 const [rejectionReason, setRejectionReason] = useState('');
+const [vehicleCategories, setVehicleCategories] = useState([]);
+const [editVehicleDialog, setEditVehicleDialog] = useState({ open: false, vehicle: null });
+
+const [editVehicleForm, setEditVehicleForm] = useState({
+  vehicleName: '',
+  vehicleNumber: '',
+  vehicleCategoryId: '',
+});
+const [editVehicleFiles, setEditVehicleFiles] = useState({});
+const [editVehiclePreviews, setEditVehiclePreviews] = useState({});
+const [editVehicleSaving, setEditVehicleSaving] = useState(false);
+
+const fetchVehicleCategories = useCallback(async () => {
+  if (!token) return;
+
+  try {
+    const response = await fetch(
+      `${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/get-vehicle-categories`,
+      {
+        headers: {
+          Authorization: `${token}`,
+        },
+      }
+    );
+    const result = await response.json();
+
+    if (result?.success && Array.isArray(result.data)) {
+      setVehicleCategories(result.data);
+    }
+  } catch (err) {
+    console.error('Error fetching vehicle categories:', err);
+  }
+}, [token]);
+
+const handleOpenEditVehicle = (vehicle) => {
+  if (vehicleCategories.length === 0) {
+    fetchVehicleCategories();
+  }
+
+  setEditVehicleForm({
+    vehicleName: vehicle?.vehicleName || '',
+    vehicleNumber: vehicle?.vehicleNumber || '',
+    vehicleCategoryId: vehicle?.vehicleCategoryId ?? vehicle?.vehicleCategory?.id ?? vehicle?.category_id ?? '',
+  });
+  setEditVehicleFiles({});
+  setEditVehiclePreviews({
+    rcFrontImage: vehicle?.rcFrontImage || '',
+    rcBackImage: vehicle?.rcBackImage || '',
+    vehicleFrontImage: vehicle?.vehicleFrontImage || '',
+    insuranceImage: vehicle?.insuranceImage || '',
+    affidavitImage: vehicle?.affidavitImage || '',
+  });
+  setEditVehicleDialog({ open: true, vehicle });
+};
+
+const handleCloseEditVehicle = () => {
+  Object.entries(editVehicleFiles).forEach(([key]) => {
+    const url = editVehiclePreviews[key];
+    if (url && url.startsWith('blob:')) {
+      URL.revokeObjectURL(url);
+    }
+  });
+  setEditVehicleDialog({ open: false, vehicle: null });
+  setEditVehicleFiles({});
+  setEditVehiclePreviews({});
+};
+
+const handleEditVehicleFileChange = (fieldKey, file) => {
+  if (!file) return;
+
+  const prevUrl = editVehiclePreviews[fieldKey];
+  if (prevUrl && prevUrl.startsWith('blob:')) {
+    URL.revokeObjectURL(prevUrl);
+  }
+
+  const nextUrl = URL.createObjectURL(file);
+  setEditVehicleFiles((prev) => ({ ...prev, [fieldKey]: file }));
+  setEditVehiclePreviews((prev) => ({ ...prev, [fieldKey]: nextUrl }));
+};
+
+const handleSaveEditVehicle = async () => {
+  const vehicle = editVehicleDialog.vehicle;
+  if (!vehicle?.id) return;
+
+  if (!editVehicleForm.vehicleName.trim() || !editVehicleForm.vehicleNumber.trim()) {
+    setToastMessage('Vehicle name and number are required');
+    setToastSeverity('error');
+    setToastOpen(true);
+
+    return;
+  }
+
+  setEditVehicleSaving(true);
+
+  try {
+    const formData = new FormData();
+    formData.append('vehicleName', editVehicleForm.vehicleName.trim());
+    formData.append('vehicleNumber', editVehicleForm.vehicleNumber.trim());
+
+    if (editVehicleForm.vehicleCategoryId !== '' && editVehicleForm.vehicleCategoryId !== null) {
+      formData.append('vehicleCategoryId', editVehicleForm.vehicleCategoryId);
+    }
+
+    VEHICLE_IMAGE_FIELDS.forEach(({ key }) => {
+      if (editVehicleFiles[key]) {
+        formData.append(key, editVehicleFiles[key]);
+      }
+    });
+
+    const response = await fetch(
+      `${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/updateDriverVehicle/${vehicle.id}`,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: `${token}`,
+        },
+        body: formData,
+      }
+    );
+
+    const result = await response.json();
+
+    if (response.ok && result?.success) {
+      const selectedCategory = vehicleCategories.find(
+        (cat) => String(cat.id) === String(editVehicleForm.vehicleCategoryId)
+      );
+
+      const updatedVehicles = vehicleData?.map((item) => {
+        if (item.id === vehicle.id) {
+          const serverVehicle = result?.data && typeof result.data === 'object' ? result.data : {};
+
+          return {
+            ...item,
+            vehicleName: editVehicleForm.vehicleName.trim(),
+            vehicleNumber: editVehicleForm.vehicleNumber.trim(),
+            vehicleCategoryId: editVehicleForm.vehicleCategoryId || item.vehicleCategoryId,
+            vehicleCategory: selectedCategory || item.vehicleCategory,
+            ...serverVehicle,
+          };
+        }
+
+        return item;
+      });
+
+      setVehicleData(updatedVehicles);
+      if (onDriverUpdate) {
+        onDriverUpdate({
+          ...data,
+          driverVehicle: updatedVehicles,
+        });
+      }
+
+      setToastMessage(result?.message || 'Vehicle updated successfully');
+      setToastSeverity('success');
+      setToastOpen(true);
+      handleCloseEditVehicle();
+    } else {
+      setToastMessage(result?.message || 'Failed to update vehicle');
+      setToastSeverity('error');
+      setToastOpen(true);
+    }
+  } catch (err) {
+    console.error('Error updating driver vehicle:', err);
+    setToastMessage('Error updating vehicle');
+    setToastSeverity('error');
+    setToastOpen(true);
+  } finally {
+    setEditVehicleSaving(false);
+  }
+};
 
 const handleVehicleAction = (vehicleId, status) => {
   if (status === 'rejected') {
@@ -1382,7 +1566,17 @@ const submitVehicleAction = async (id, status, reason) => {
             </Box>
 
             {/* Right side: Status and Actions (Compact) */}
-          <Box display="flex" alignItems="center" gap={1}>
+          <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
+            <Button
+              variant="outlined"
+              color="primary"
+              size="small"
+              startIcon={<EditIcon fontSize="small" />}
+              onClick={() => handleOpenEditVehicle(vehicle)}
+              sx={{ textTransform: 'none', borderRadius: 2 }}
+            >
+              Edit
+            </Button>
             {vehicle.status !== 'approved' && (
               <Button 
                 variant="outlined" 
@@ -1417,7 +1611,7 @@ const submitVehicleAction = async (id, status, reason) => {
               { label: 'RC Back', url: vehicle.rcBackImage },
               { label: 'Vehicle', url: vehicle.vehicleFrontImage },
               { label: 'Insurance', url: vehicle.insuranceImage },
-              { label: 'Affidavit', url: vehicle.faDebitImage },
+              { label: 'Affidavit', url: vehicle.affidavitImage },
             ].map((img, idx) => (img.url) && (
              <Box 
                 key={idx} 
@@ -2626,6 +2820,142 @@ const submitVehicleAction = async (id, status, reason) => {
               color="error"
             >
               Confirm Reject
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog
+          open={editVehicleDialog.open}
+          onClose={editVehicleSaving ? undefined : handleCloseEditVehicle}
+          maxWidth="sm"
+          fullWidth
+        >
+          <DialogTitle>Edit Driver Vehicle</DialogTitle>
+          <DialogContent dividers>
+            <Grid container spacing={2} sx={{ mt: 0.5 }}>
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  label="Vehicle Name"
+                  fullWidth
+                  required
+                  value={editVehicleForm.vehicleName}
+                  onChange={(e) =>
+                    setEditVehicleForm((prev) => ({ ...prev, vehicleName: e.target.value }))
+                  }
+                />
+              </Grid>
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  label="Vehicle Number"
+                  fullWidth
+                  required
+                  value={editVehicleForm.vehicleNumber}
+                  onChange={(e) =>
+                    setEditVehicleForm((prev) => ({ ...prev, vehicleNumber: e.target.value }))
+                  }
+                />
+              </Grid>
+              <Grid item xs={12}>
+                <FormControl fullWidth>
+                  <InputLabel id="edit-vehicle-category-label">Vehicle Category</InputLabel>
+                  <Select
+                    labelId="edit-vehicle-category-label"
+                    label="Vehicle Category"
+                    value={editVehicleForm.vehicleCategoryId}
+                    onChange={(e) =>
+                      setEditVehicleForm((prev) => ({ ...prev, vehicleCategoryId: e.target.value }))
+                    }
+                  >
+                    <MenuItem value="">Select Category</MenuItem>
+                    {vehicleCategories.map((category) => (
+                      <MenuItem key={category.id} value={category.id}>
+                        {category.vehicle_type}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Grid>
+
+              <Grid item xs={12}>
+                <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>
+                  Vehicle Documents
+                </Typography>
+                <Grid container spacing={2}>
+                  {VEHICLE_IMAGE_FIELDS.map(({ key, label }) => {
+                    const previewUrl = editVehiclePreviews[key];
+                    const hasNewFile = Boolean(editVehicleFiles[key]);
+
+                    return (
+                      <Grid item xs={6} sm={4} key={key}>
+                        <Paper
+                          variant="outlined"
+                          sx={{
+                            p: 1,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 1,
+                            borderRadius: 2,
+                          }}
+                        >
+                          <Typography variant="caption" fontWeight={600}>
+                            {label}
+                          </Typography>
+                          <Box
+                            component="img"
+                            src={previewUrl || '/image_not_found.png'}
+                            alt={label}
+                            onError={(e) => {
+                              e.target.onerror = null;
+                              e.target.src = '/image_not_found.png';
+                            }}
+                            sx={{
+                              width: '100%',
+                              height: 80,
+                              objectFit: 'cover',
+                              borderRadius: 1,
+                              border: '1px solid #e2e8f0',
+                            }}
+                          />
+                          <Button
+                            variant="outlined"
+                            component="label"
+                            size="small"
+                            fullWidth
+                            startIcon={<CloudUploadIcon fontSize="small" />}
+                            sx={{ textTransform: 'none', fontSize: '0.72rem' }}
+                          >
+                            {hasNewFile ? 'Selected' : 'Change'}
+                            <input
+                              type="file"
+                              hidden
+                              accept="image/*"
+                              onChange={(e) => {
+                                handleEditVehicleFileChange(key, e.target.files?.[0]);
+                                e.target.value = '';
+                              }}
+                            />
+                          </Button>
+                        </Paper>
+                      </Grid>
+                    );
+                  })}
+                </Grid>
+              </Grid>
+            </Grid>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={handleCloseEditVehicle} disabled={editVehicleSaving}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSaveEditVehicle}
+              variant="contained"
+              color="primary"
+              disabled={editVehicleSaving}
+              startIcon={editVehicleSaving ? <CircularProgress size={16} color="inherit" /> : null}
+            >
+              {editVehicleSaving ? 'Saving...' : 'Save Changes'}
             </Button>
           </DialogActions>
         </Dialog>
