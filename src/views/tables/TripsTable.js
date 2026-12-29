@@ -136,7 +136,20 @@ const TripsTable = ({ items = [], onDelete,totalRecords, totalPages, currentPage
           <TableBody>
             {items.map((item) => (
               <TableRow key={item.id}>
-                <TableCell>{item.id || 'N/A'}</TableCell>
+                <TableCell>
+                  <Box display="flex" alignItems="center" gap={1}>
+                    <span>{item.id || 'N/A'}</span>
+                    {Number(item.is_bidding) === 1 && (
+                      <Chip
+                        label="Bidding"
+                        size="small"
+                        color="primary"
+                        variant="outlined"
+                        sx={{ height: 20, fontSize: '0.68rem', fontWeight: 600 }}
+                      />
+                    )}
+                  </Box>
+                </TableCell>
                 <TableCell>{item.date || 'N/A'}</TableCell>
                 <TableCell>{item.customer_name || 'N/A'}</TableCell>
                 <TableCell>{item.phone_number || 'N/A'}</TableCell>
@@ -148,7 +161,16 @@ const TripsTable = ({ items = [], onDelete,totalRecords, totalPages, currentPage
                 <TableCell>{item.pickup_distance || 'N/A'}</TableCell>
                 <TableCell>{item.total_distance || 'N/A'}</TableCell>
                 <TableCell>{item.total_time || 'N/A'}</TableCell>
-                <TableCell>{item.total_fare || 'N/A'}</TableCell>
+                <TableCell>
+                  <Box>
+                    <span>{item.total_fare || 'N/A'}</span>
+                    {Number(item.is_bidding) === 1 && item.final_deal_amount != null && (
+                      <Box sx={{ fontSize: '0.72rem', color: 'success.main', fontWeight: 600 }}>
+                        Deal: ₹{Number(item.final_deal_amount).toFixed(0)}
+                      </Box>
+                    )}
+                  </Box>
+                </TableCell>
                 <TableCell>
                   <IconButton
                     aria-controls={`menu-${item.id}`}
