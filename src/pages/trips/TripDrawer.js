@@ -23,6 +23,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableHead,
   TableRow,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
@@ -103,6 +104,65 @@ const TripDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
   const [toastOpen, setToastOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [toastSeverity, setToastSeverity] = useState('success');
+  const [biddingHistory, setBiddingHistory] = useState([]);
+  const [biddingTripInfo, setBiddingTripInfo] = useState(null);
+  const [loadingBids, setLoadingBids] = useState(false);
+
+  useEffect(() => {
+    if (!open || !data?.id) {
+      setBiddingHistory([]);
+      setBiddingTripInfo(null);
+      return;
+    }
+
+    if (Array.isArray(data?.bidding_history)) {
+      setBiddingHistory(data.bidding_history);
+    }
+
+    const fetchBids = async () => {
+      setLoadingBids(true);
+      try {
+        const res = await fetch(
+          `${process.env.NEXT_PUBLIC_API_BASE_URL}/admin/trips/${data.id}/bids`,
+          {
+            method: 'GET',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { Authorization: `${token}` } : {}),
+            },
+          }
+        );
+        const json = await res.json();
+        if (json?.success) {
+          setBiddingHistory(Array.isArray(json.data) ? json.data : []);
+          setBiddingTripInfo(json.trip || null);
+        }
+      } catch (err) {
+        console.error('Error fetching bidding history:', err);
+      } finally {
+        setLoadingBids(false);
+      }
+    };
+
+    fetchBids();
+  }, [open, data?.id, token]);
+
+  const getBidStatusChip = (status) => {
+    switch (status) {
+      case 'accepted':
+        return { label: 'Accepted', bg: '#dcfce7', color: '#166534' };
+      case 'pending':
+        return { label: 'Pending', bg: '#dbeafe', color: '#1d4ed8' };
+      case 'declined_by_driver':
+        return { label: 'Declined (Driver)', bg: '#fee2e2', color: '#991b1b' };
+      case 'declined_by_customer':
+        return { label: 'Declined (Customer)', bg: '#ffedd5', color: '#9a3412' };
+      case 'expired':
+        return { label: 'Expired', bg: '#f1f5f9', color: '#475569' };
+      default:
+        return { label: status || 'Unknown', bg: '#f1f5f9', color: '#475569' };
+    }
+  };
 
   const { label: statusLabel, color: statusColor } = getStatusLabel(data?.status);
 
@@ -261,6 +321,10 @@ const TripDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
   };
 
   const payment = data?.paymentDetail || {};
+  const isBiddingTrip = Number(biddingTripInfo?.is_bidding ?? data?.is_bidding) === 1;
+  const finalDealAmount = biddingTripInfo?.final_deal_amount ?? data?.final_deal_amount;
+
+  const displayTotalFare = payment.total_fare ?? data?.total_fare ?? data?.total ?? 0;
 
   return (
     <>
@@ -769,9 +833,30 @@ const TripDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
                       fontWeight={700}
                       color={BRAND_COLORS.primary}
                     >
-                      Total Fare: ₹{payment.total_fare || 0}
+                      Total Fare: ₹{displayTotalFare}
                     </Typography>
                   </Box>
+
+                  {isBiddingTrip && finalDealAmount != null && (
+                    <Box
+                      sx={{
+                        p: 2,
+                        backgroundColor: '#f0fdf4',
+                        border: '1px solid #bbf7d0',
+                        borderRadius: 1,
+                        textAlign: 'center',
+                        mt: 1.5
+                      }}
+                    >
+                      <Typography
+                        variant="h6"
+                        fontWeight={700}
+                        color="#166534"
+                      >
+                        Final Bid Deal: ₹{Number(finalDealAmount).toFixed(0)}
+                      </Typography>
+                    </Box>
+                  )}
                 </Box>
               </Paper>
 
@@ -832,6 +917,151 @@ const TripDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
                   </Typography>
                 )}
               </Paper>
+
+              {/* Bidding History Section */}
+              {(Number(biddingTripInfo?.is_bidding ?? data?.is_bidding) === 1 || biddingHistory.length > 0) && (
+                <Paper
+                  elevation={0}
+                  sx={{
+                    p: 2.5,
+                    mt: 2.5,
+                    borderRadius: 2,
+                    border: `1px solid ${BRAND_COLORS.border}`,
+                    backgroundColor: BRAND_COLORS.paper,
+                  }}
+                >
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
+                    <Typography variant="subtitle1" fontWeight={700} color={BRAND_COLORS.textPrimary}>
+                      Bidding History
+                    </Typography>
+                    <Chip
+                      label={`${biddingHistory.length} Record${biddingHistory.length === 1 ? '' : 's'}`}
+                      size="small"
+                      sx={{
+                        backgroundColor: BRAND_COLORS.primaryLight,
+                        color: BRAND_COLORS.primary,
+                        fontWeight: 600,
+                      }}
+                    />
+                  </Stack>
+
+                  {/* Summary Stats */}
+                  <Grid container spacing={1.5} mb={2}>
+                    <Grid item xs={6} sm={3}>
+                      <Box sx={{ p: 1.5, borderRadius: 1.5, backgroundColor: BRAND_COLORS.background }}>
+                        <Typography variant="caption" color={BRAND_COLORS.textSecondary}>
+                          Estimated Fare
+                        </Typography>
+                        <Typography variant="subtitle2" fontWeight={700} color={BRAND_COLORS.textPrimary}>
+                          ₹{Number(biddingTripInfo?.estimated_fare ?? data?.estimated_fare ?? data?.total ?? 0).toFixed(0)}
+                        </Typography>
+                      </Box>
+                    </Grid>
+                    <Grid item xs={6} sm={3}>
+                      <Box sx={{ p: 1.5, borderRadius: 1.5, backgroundColor: BRAND_COLORS.background }}>
+                        <Typography variant="caption" color={BRAND_COLORS.textSecondary}>
+                          Customer Bid
+                        </Typography>
+                        <Typography variant="subtitle2" fontWeight={700} color={BRAND_COLORS.primary}>
+                          ₹{Number(biddingTripInfo?.customer_bid_amount ?? data?.customer_bid_amount ?? data?.total ?? 0).toFixed(0)}
+                        </Typography>
+                      </Box>
+                    </Grid>
+                    <Grid item xs={6} sm={3}>
+                      <Box sx={{ p: 1.5, borderRadius: 1.5, backgroundColor: '#f0fdf4' }}>
+                        <Typography variant="caption" color={BRAND_COLORS.textSecondary}>
+                          Final Deal
+                        </Typography>
+                        <Typography variant="subtitle2" fontWeight={700} color="#166534">
+                          {(biddingTripInfo?.final_deal_amount ?? data?.final_deal_amount) != null
+                            ? `₹${Number(biddingTripInfo?.final_deal_amount ?? data?.final_deal_amount).toFixed(0)}`
+                            : '—'}
+                        </Typography>
+                      </Box>
+                    </Grid>
+                    <Grid item xs={6} sm={3}>
+                      <Box sx={{ p: 1.5, borderRadius: 1.5, backgroundColor: '#fef2f2' }}>
+                        <Typography variant="caption" color={BRAND_COLORS.textSecondary}>
+                          Declined
+                        </Typography>
+                        <Typography variant="subtitle2" fontWeight={700} color="#991b1b">
+                          {biddingHistory.filter((b) => b.status === 'declined_by_driver' || b.status === 'declined_by_customer').length}
+                        </Typography>
+                      </Box>
+                    </Grid>
+                  </Grid>
+
+                  {loadingBids ? (
+                    <Typography variant="body2" color={BRAND_COLORS.textSecondary}>
+                      Loading bidding history...
+                    </Typography>
+                  ) : biddingHistory.length === 0 ? (
+                    <Typography variant="body2" color={BRAND_COLORS.textSecondary}>
+                      No driver bids or declines recorded for this trip yet.
+                    </Typography>
+                  ) : (
+                    <TableContainer sx={{ border: `1px solid ${BRAND_COLORS.border}`, borderRadius: 1.5 }}>
+                      <Table size="small">
+                        <TableHead sx={{ backgroundColor: BRAND_COLORS.background }}>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600, fontSize: '0.75rem' }}>Driver</TableCell>
+                            <TableCell sx={{ fontWeight: 600, fontSize: '0.75rem' }}>Rating</TableCell>
+                            <TableCell sx={{ fontWeight: 600, fontSize: '0.75rem' }}>Distance</TableCell>
+                            <TableCell sx={{ fontWeight: 600, fontSize: '0.75rem' }}>Offer</TableCell>
+                            <TableCell sx={{ fontWeight: 600, fontSize: '0.75rem' }}>Hike</TableCell>
+                            <TableCell sx={{ fontWeight: 600, fontSize: '0.75rem' }}>Status</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {biddingHistory.map((bid) => {
+                            const chip = getBidStatusChip(bid.status);
+                            const driver = bid.driver || {};
+                            return (
+                              <TableRow key={bid.id}>
+                                <TableCell sx={{ fontSize: '0.78rem' }}>
+                                  <Box>
+                                    <strong>{driver.driverName || `Driver #${bid.driver_id}`}</strong>
+                                    {driver.vehicleRcNo && (
+                                      <Typography variant="caption" display="block" color={BRAND_COLORS.textSecondary}>
+                                        {driver.vehicle_name ? `${driver.vehicle_name} • ` : ''}{driver.vehicleRcNo}
+                                      </Typography>
+                                    )}
+                                  </Box>
+                                </TableCell>
+                                <TableCell sx={{ fontSize: '0.78rem' }}>
+                                  {driver.avg_rating ? `${Number(driver.avg_rating).toFixed(1)} ★` : '—'}
+                                </TableCell>
+                                <TableCell sx={{ fontSize: '0.78rem' }}>
+                                  {bid.distance_km != null ? `${Number(bid.distance_km).toFixed(1)} km` : '—'}
+                                </TableCell>
+                                <TableCell sx={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                                  {bid.driver_bid_amount != null ? `₹${Number(bid.driver_bid_amount).toFixed(0)}` : '—'}
+                                </TableCell>
+                                <TableCell sx={{ fontSize: '0.78rem' }}>
+                                  {bid.hike_percent > 0 ? `+${bid.hike_percent}%` : '—'}
+                                </TableCell>
+                                <TableCell>
+                                  <Chip
+                                    label={chip.label}
+                                    size="small"
+                                    sx={{
+                                      backgroundColor: chip.bg,
+                                      color: chip.color,
+                                      fontWeight: 600,
+                                      fontSize: '0.68rem',
+                                      height: 22,
+                                    }}
+                                  />
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  )}
+                </Paper>
+              )}
 
               {/* Cancel Dialog */}
               <Dialog
