@@ -112,7 +112,9 @@ const TripDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
     if (!open || !data?.id) {
       setBiddingHistory([]);
       setBiddingTripInfo(null);
+
       return;
+
     }
 
     if (Array.isArray(data?.bidding_history)) {
@@ -1016,6 +1018,7 @@ const TripDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
                           {biddingHistory.map((bid) => {
                             const chip = getBidStatusChip(bid.status);
                             const driver = bid.driver || {};
+                            
                             return (
                               <TableRow key={bid.id}>
                                 <TableCell sx={{ fontSize: '0.78rem' }}>
