@@ -325,6 +325,7 @@ const TripDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
   const payment = data?.paymentDetail || {};
   const isBiddingTrip = Number(biddingTripInfo?.is_bidding ?? data?.is_bidding) === 1;
   const finalDealAmount = biddingTripInfo?.final_deal_amount ?? data?.final_deal_amount;
+  const customerBidAmount = biddingTripInfo?.customer_bid_amount ?? data?.customer_bid_amount;
 
   const displayTotalFare = payment.total_fare ?? data?.total_fare ?? data?.total ?? 0;
 
@@ -985,7 +986,9 @@ const TripDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
                           Customer Bid
                         </Typography>
                         <Typography variant="subtitle2" fontWeight={700} color={BRAND_COLORS.primary}>
-                          ₹{Number(biddingTripInfo?.customer_bid_amount ?? data?.customer_bid_amount ?? data?.total ?? 0).toFixed(0)}
+                          {customerBidAmount != null && customerBidAmount !== ''
+                            ? `₹${Number(customerBidAmount).toFixed(0)}`
+                            : 'N/A'}
                         </Typography>
                       </Box>
                     </Grid>
