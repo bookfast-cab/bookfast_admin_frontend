@@ -859,6 +859,26 @@ const TripDrawer = ({ open, onClose, data = {}, vehicleList = [] }) => {
                       </Typography>
                     </Box>
                   )}
+
+                  <Divider sx={{ my: 2 }} />
+                  <InfoRow
+                    label="Driver Earning"
+                    value={
+                      data.driver_earning == null || data.driver_earning === ''
+                        ? '—'
+                        : `₹${Number(data.driver_earning).toFixed(2)}`
+                    }
+                    highlight={true}
+                  />
+                  <InfoRow
+                    label="Admin Commission"
+                    value={
+                      data.company_amount == null || data.company_amount === ''
+                        ? '—'
+                        : `₹${Number(data.company_amount).toFixed(2)}`
+                    }
+                    highlight={true}
+                  />
                 </Box>
               </Paper>
 
